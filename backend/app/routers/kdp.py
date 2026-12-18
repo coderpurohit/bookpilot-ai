@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import activity, services
+from .. import activity, services, writing
 from ..config import get_settings
 from ..database import get_db
 from ..kdp import service as kdp_service
@@ -73,6 +73,7 @@ FINAL_ACKS = {
 def _state(db: Session, pid: str) -> dict:
     p = project_or_404(db, pid)
     s = services.submission(db, pid, create=True)
+    writing.ensure_ai_disclosure(db, pid, s)  # a book written here answers KDP's AI question with Yes
     db.commit()
     out = kdp_service.to_dict(s, agent.status() if agent.project_id in (None, pid) else
                               {"browser_open": agent.status()["browser_open"], "active_project": agent.project_id})

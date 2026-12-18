@@ -171,8 +171,10 @@ def job_metadata(ctx: JobContext, params: dict) -> dict:
         cats = suggestion.get("categories") or []
         nonfiction = [c for c in cats if not re.search(r"(?i)\bfiction\b", c.get("category", ""))
                       or re.search(r"(?i)non-?fiction", c.get("category", ""))]
-        suggestion["categories"] = nonfiction or [{"category": "Self-Help > Personal Transformation",
-                                                   "reason": "nonfiction book written from a topic"}]
+        suggestion["categories"] = nonfiction or meta_agent.fallback_categories(
+            " ".join(c["text"] for c in context["chapters"]), fiction=False)
+    if not suggestion.get("categories"):
+        suggestion["categories"] = meta_agent.fallback_categories(" ".join(c["text"] for c in context["chapters"]))
     with session_scope() as db:
         m = services.metadata(db, ctx.project_id)
         m.suggestions, m.suggestion_source = suggestion, source

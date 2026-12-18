@@ -405,6 +405,10 @@ class KdpAgent:
         if loc is not None or not q:
             return loc
         try:
+            # Live KDP draws it as <div role="checkbox" aria-label="By clicking this, I confirm …">.
+            role = self.page.get_by_role("checkbox", name=re.compile(q, re.I))
+            if role.count():
+                return role.first
             boxes = (self.page.locator("label, div, li, span")
                      .filter(has_text=re.compile(q, re.I))
                      .filter(has=self.page.locator("input[type='checkbox']")))
@@ -428,7 +432,10 @@ class KdpAgent:
         try:
             if loc is not None and loc.is_visible() and not loc.is_checked():
                 label = loc.evaluate("el => { const l = el.labels && el.labels[0]; "
-                                     "return (l ? l.innerText : el.closest('label, div').innerText) || ''; }")
+                                     "const by = el.getAttribute('aria-labelledby'); "
+                                     "return (l && l.innerText) || el.getAttribute('aria-label') || "
+                                     "(by && (document.getElementById(by.split(' ')[0]) || {}).innerText) || "
+                                     "el.closest('label, div').innerText || ''; }")
                 return re.sub(r"\s+", " ", label).strip()[:300] or "Confirm your answers are accurate."
         except Exception:  # noqa: BLE001
             pass
@@ -706,9 +713,10 @@ class KdpAgent:
             b = services.latest_build(db, pid)
             c = services.selected_cover(db, pid)
             s = services.submission(db, pid, create=True)
+            from .. import writing
             return {"meta": m, "build_path": b.path if b else None, "build_id": b.id if b else None,
                     "cover_path": c.path if c else None, "cover_id": c.id if c else None,
-                    "opts": dict(s.publishing_options or {}), "confs": dict(s.confirmations or {}),
+                    "opts": writing.ensure_ai_disclosure(db, pid, s), "confs": dict(s.confirmations or {}),
                     "doc_id": s.kdp_document_id}
 
     def _compliance_gate(self, pid: str, for_action: str) -> None:
@@ -849,8 +857,8 @@ class KdpAgent:
         for i, kw in enumerate((meta.get("keywords") or [])[:7]):
             r = self._fill_text(f"keyword_{i + 1}", sd["keyword"], kw, {"i": i})
             results.append(r)
-        cats = [c.get("category") if isinstance(c, dict) else str(c) for c in meta.get("categories") or []]
-        results.append(self._choose_categories(pid, cats))
+        cats = self._book_categories(meta)
+        results.append(self._choose_categories(pid, cats, self._category_hints(meta)))
         problems = [r for r in results if r["status"] in ("not_found", "mismatch")]
         needs_you = [r for r in results if r["status"] == "manual"]
         service.set_step(pid, "details", "in_progress", {"fields": results})
@@ -894,12 +902,147 @@ class KdpAgent:
             return 2 if min(len(c), len(p)) >= 4 else 0
         return 1 if len(p) >= 5 and (p in c or c in p) else 0
 
+    # KDP's own category names for wording the AI (or a person) often uses instead. Tried in order,
+    # and only against what KDP's picker really offers at that moment.
+    _TOP_ALIASES = {
+        "personal development": ["Self-Help"], "personal growth": ["Self-Help"], "self improvement": ["Self-Help"],
+        "motivation": ["Self-Help"], "inspiration": ["Self-Help"], "nonfiction self help": ["Self-Help"],
+        "psychology": ["Health, Fitness & Dieting", "Self-Help", "Medical Books"],
+        "mental health": ["Health, Fitness & Dieting", "Self-Help"], "wellness": ["Health, Fitness & Dieting"],
+        "health": ["Health, Fitness & Dieting"], "fitness": ["Health, Fitness & Dieting"],
+        "spirituality": ["Religion & Spirituality"], "religion": ["Religion & Spirituality"],
+        "mindfulness": ["Self-Help", "Religion & Spirituality"],
+        "science fiction": ["Science Fiction & Fantasy"], "fantasy": ["Science Fiction & Fantasy"],
+        "thriller": ["Mystery, Thriller & Suspense"], "mystery": ["Mystery, Thriller & Suspense"],
+        "fiction": ["Literature & Fiction"], "novel": ["Literature & Fiction"], "poetry": ["Literature & Fiction"],
+        "business": ["Business & Money"], "finance": ["Business & Money"], "money": ["Business & Money"],
+        "technology": ["Computers & Technology"], "computer": ["Computers & Technology"],
+        "memoir": ["Biographies & Memoirs"], "biography": ["Biographies & Memoirs"],
+        "parenting": ["Parenting & Relationships"], "relationships": ["Parenting & Relationships"],
+        "cooking": ["Cookbooks, Food & Wine"], "food": ["Cookbooks, Food & Wine"],
+        "education": ["Education & Teaching"], "science": ["Science & Math"],
+        "children": ["Children's eBooks"], "teen": ["Teen & Young Adult"],
+        "philosophy": ["Politics & Social Sciences", "Nonfiction"],
+    }
+    _PLACE_ALIASES = {
+        "personal growth": ["Personal Transformation", "Motivational"],
+        "personal development": ["Personal Transformation", "Motivational"],
+        "self improvement": ["Personal Transformation", "Motivational"],
+        "self discovery": ["Personal Transformation"], "change": ["Personal Transformation"],
+        "motivation": ["Motivational", "Success"], "inspiration": ["Motivational"],
+        "coping": ["Stress Management", "Emotions", "Mental Health"],
+        "resilience": ["Stress Management", "Emotions", "Motivational"],
+        "healing": ["Emotions", "Personal Transformation"], "grief": ["Death & Grief", "Emotions"],
+        "anxiety": ["Anxieties & Phobias", "Anxiety Disorders", "Stress Management"],
+        "stress": ["Stress Management"], "mental health": ["Mental Health", "Emotions", "Stress Management"],
+        "psychology": ["Psychology & Counseling", "Mental Health", "Emotions"],
+        "mindfulness": ["Meditation", "Stress Management", "Spiritual"],
+        "productivity": ["Time Management", "Self-Management"], "habits": ["Self-Management", "Personal Transformation"],
+        "confidence": ["Self-Esteem"], "self esteem": ["Self-Esteem"],
+        "communication": ["Communication & Social Skills"],
+    }
+    _CAT_STOP = {"and", "the", "of", "for", "in", "a", "to", "general", "books", "book", "kindle", "other"}
+
+    def _cat_tokens(self, t: str) -> set[str]:
+        out = set()
+        for w in self._cat_norm(t).split():
+            if w in self._CAT_STOP or len(w) < 3:
+                continue
+            out.add(re.sub(r"(?:ies|es|s|ing|al)$", "", w) if len(w) > 5 else w)
+        return out
+
+    def _match_category(self, offered: list[str], wanted: str) -> tuple[int, int]:
+        """(index, strength) of the offered name that fits `wanted`: 3 = the same name, 2 = one starts
+        with the other, 1 = the closest name by known synonyms or shared words. (-1, 0) = none."""
+        scored = [(self._cat_score(o, wanted), -len(o), i) for i, o in enumerate(offered)]
+        best = max(scored, default=(0, 0, -1))
+        return (best[2], best[0]) if best[0] >= 2 else (-1, 0)
+
+    def _close_category(self, offered: list[str], wanted: str, aliases: dict[str, list[str]]) -> int:
+        w = f" {self._cat_norm(wanted)} "
+        for key in sorted(aliases, key=len, reverse=True):
+            if f" {key} " in w:
+                for name in aliases[key]:
+                    for i, o in enumerate(offered):
+                        if self._cat_norm(o) == self._cat_norm(name):
+                            return i
+        tw = self._cat_tokens(wanted)
+        best, at = 0.0, -1
+        for i, o in enumerate(offered):
+            to = self._cat_tokens(o)
+            if to and tw:
+                share = len(to & tw) / max(len(to), len(tw))
+                if share > best:
+                    best, at = share, i
+        return at if best >= 0.5 else -1
+
     def _category_dialog(self):
         for sel in ("[role=dialog]:visible", ".a-popover-modal:visible", ".a-popover:visible",
                     ".a-modal-scroller:visible"):
-            loc = self.page.locator(sel)
+            loc = self.page.locator(sel).filter(has_text=re.compile(r"save categories|category|categories", re.I))
             if loc.count():
                 return loc.last
+        return None
+
+    def _wait_category_dialog(self, is_open: bool, ms: int = 10000):
+        waited = 0
+        while True:
+            dlg = self._category_dialog()
+            if (dlg is not None) == is_open or waited >= ms:
+                return dlg
+            self.page.wait_for_timeout(250)
+            waited += 250
+
+    # The part of the picker being worked on: the last "Category" dropdown (each "Add another category"
+    # adds one), the sub-category dropdowns under it and the placement checkboxes next to it.
+    _PICKER_JS = """(dlg) => {
+        const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+        const sels = [...dlg.querySelectorAll('select')].map((el, i) => ({el, i,
+            options: [...el.options].map((o) => clean(o.textContent)),
+            value: clean((el.options[el.selectedIndex] || {}).textContent)}));
+        const key = (s) => s.options.join('|');
+        const tops = sels.length ? sels.filter((s) => key(s) === key(sels[0])) : [];
+        const open = tops.find((s) => /^(select|choose|$)/i.test(s.value));
+        const top = open || tops[tops.length - 1] || null;
+        const next = top ? tops[tops.indexOf(top) + 1] : null;
+        const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const mine = (el) => !top || (follows(top.el, el) && !(next && follows(next.el, el)));
+        const textOf = (el) => {
+            const by = el.getAttribute('aria-labelledby');
+            const l = (el.labels && el.labels[0]) || el.closest('label') || (by && document.getElementById(by.split(' ')[0]));
+            return clean((l && (l.innerText || l.textContent)) || el.getAttribute('aria-label') ||
+                         (el.parentElement ? el.parentElement.innerText : '') || el.value);
+        };
+        const boxes = [...dlg.querySelectorAll('input[type=checkbox]')].map((el, i) => ({el, i}))
+            .filter((b) => mine(b.el))
+            .map((b) => ({i: b.i, text: textOf(b.el), checked: b.el.checked, key: b.el.id + '/' + b.el.className}))
+            .filter((b) => b.text);
+        const slim = (s) => s && ({i: s.i, options: s.options, value: s.value});
+        const n = clean(dlg.innerText).match(/(\\d+)\\s+out of\\s+(\\d+)/i);
+        return {top: slim(top), tops: tops.length, subs: sels.filter((s) => !tops.includes(s) && mine(s.el)).map(slim),
+                boxes, count: n ? parseInt(n[1], 10) : null,
+                busy: !!dlg.querySelector('[aria-busy=true]') || /\\bloading\\b/i.test(dlg.innerText)};
+    }"""
+
+    def _picker(self, dlg) -> dict:
+        return dlg.evaluate(self._PICKER_JS)
+
+    def _wait_picker(self, dlg, before: dict, ms: int = 10000) -> dict | None:
+        """KDP loads sub-categories and placements after each choice. Returns the new state once it
+        differs from `before` and has settled; None if nothing changed (then nothing is ticked)."""
+        def sig(st: dict) -> tuple:
+            return (st["tops"], [s["options"] for s in st["subs"]], [(b["text"], b["key"]) for b in st["boxes"]])
+        waited, last = 0, None
+        while waited < ms:
+            self.page.wait_for_timeout(350)
+            waited += 350
+            st = self._picker(dlg)
+            if sig(st) != sig(before) and not st["busy"]:
+                if last is not None and sig(st) == last:
+                    return st
+                last = sig(st)
+            else:
+                last = None
         return None
 
     def _select_in(self, sel, label: str) -> bool:
@@ -922,23 +1065,6 @@ class KdpAgent:
             log.info("select %r failed: %s", label, e)
             return False
 
-    def _checkbox_candidates(self, dlg) -> list[tuple[str, Any]]:
-        """(label text, checkbox input) pairs in the picker, including Amazon's styled checkboxes
-        whose real <input> is invisible."""
-        out = []
-        for box in dlg.locator("input[type=checkbox]").all():
-            try:
-                text = box.evaluate("""(el) => {
-                    const l = (el.labels && el.labels[0]) || el.closest('label');
-                    const t = l ? l.innerText : (el.parentElement ? el.parentElement.innerText : '');
-                    return (t || el.getAttribute('aria-label') || el.value || '').replace(/\\s+/g, ' ').trim();
-                }""")
-            except Exception:  # noqa: BLE001
-                continue
-            if text:
-                out.append((text, box))
-        return out
-
     def _tick_box(self, box) -> bool:
         try:
             if box.is_checked():
@@ -954,119 +1080,239 @@ class KdpAgent:
             log.info("tick failed: %s", e)
             return False
 
-    def _wait_for_change(self, dlg, before: str, ms: int = 10000) -> None:
-        """Sub-categories load after a choice: wait until the picker's content has changed, shows
-        no loading indicator, and has stayed the same for two polls in a row."""
-        waited, last, stable = 0, None, 0
-        while waited < ms:
-            self.page.wait_for_timeout(400)
-            waited += 400
-            try:
-                now = dlg.inner_text()
-                busy = dlg.locator(".a-spinner:visible, [aria-busy=true], .a-icon-spinner:visible").count()
-            except Exception:  # noqa: BLE001
-                return
-            loading = busy or re.search(r"loading", now, re.I)
-            if now != before and not loading:
-                stable = stable + 1 if now == last else 0
-                if stable >= 1:
-                    return
-            last = now
+    def _pick_category_path(self, dlg, parts: list[str], hints: str = "", taken: set[str] | None = None) -> str | None:
+        """Choose one category path in KDP's picker and return the path KDP offers for it (which can be
+        the closest one: KDP has no "Self-Help > Personal Growth", it has "Personal Transformation").
+        None if nothing suitable is offered. Ticks exactly one placement."""
+        taken = taken if taken is not None else set()
+        st = self._picker(dlg)
+        trail: list[str] = []
+        rest = list(parts[1:])
+        if st["top"]:
+            offered = st["top"]["options"]
+            at, _ = self._match_category(offered, parts[0])
+            if at < 0:
+                at = self._close_category(offered, parts[0], self._TOP_ALIASES)
+                rest.insert(0, parts[0])  # its wording can still name a sub-category
+            if at < 0:
+                return None
+            name = offered[at]
+            # A block that already holds a ticked placement is only re-used when the next placement is
+            # listed right there; otherwise a new one is opened, so an earlier choice is never lost.
+            if any(b["checked"] for b in st["boxes"]):
+                names = [b["text"] for b in st["boxes"]]
+                last_part = rest[-1] if rest else "General"
+                at_sub = any(not re.match(r"(?i)(select|choose|$)", x["value"]) for x in st["subs"])
+                here = st["top"]["value"] == name and not at_sub and (
+                    self._match_category(names, last_part)[0] >= 0
+                    or self._close_category(names, last_part, self._PLACE_ALIASES) >= 0)
+                if not here:
+                    more = dlg.get_by_role("button", name=re.compile(r"add another category", re.I))
+                    if not more.count():
+                        return None
+                    more.first.click()
+                    st = self._wait_picker(dlg, st) or self._picker(dlg)
+                    if not re.match(r"(?i)(select|choose|$)", st["top"]["value"]):
+                        return None  # no empty block appeared
+            if st["top"]["value"] != name:
+                if not self._select_in(dlg.locator("select").nth(st["top"]["i"]), name):
+                    return None
+                st = self._wait_picker(dlg, st)
+                if st is None:
+                    return None
+            trail.append(name)
 
-    def _pick_category_path(self, dlg, parts: list[str]) -> bool:
-        """Walk one category path ("Self-Help > Personal Transformation") through KDP's picker:
-        dropdowns (visible or Amazon-hidden), tree entries to expand, and finally the checkbox of
-        the deepest level. True only if a checkbox is actually ticked."""
-        for depth, part in enumerate(parts):
-            last = depth == len(parts) - 1
-            # 1. Already showing a checkbox for this level? Tick it if it's the last one.
-            cands = [(self._cat_score(t, part), t, b) for t, b in self._checkbox_candidates(dlg)]
-            cands = [c for c in cands if c[0] >= 2]
-            if cands and last:
-                cands.sort(key=lambda c: (-c[0], len(c[1])))
-                return self._tick_box(cands[0][2])
-            # 2. A dropdown that offers this level.
-            chosen = False
-            for sel in dlg.locator("select").all():
-                try:
-                    opts = sel.evaluate("(s) => [...s.options].map(o => o.textContent.trim())")
-                except Exception:  # noqa: BLE001
-                    continue
-                best = max(((self._cat_score(o, part), o) for o in opts), default=(0, None))
-                if best[0] >= 2:
-                    before = dlg.inner_text()
-                    if self._select_in(sel, best[1]):
-                        self._wait_for_change(dlg, before)
-                        chosen = True
-                        break
-            if chosen:
-                if last:  # the deepest level is a dropdown choice; look for its checkbox (e.g. "General")
-                    cands = [(self._cat_score(t, part), t, b) for t, b in self._checkbox_candidates(dlg)]
-                    cands = [c for c in cands if c[0] >= 2]
-                    if cands:
-                        cands.sort(key=lambda c: (-c[0], len(c[1])))
-                        return self._tick_box(cands[0][2])
-                    return False
-                continue
-            if cands:  # a checkbox at an intermediate level: tick-to-expand pickers
-                continue
-            # 3. A tree entry / link / button to open this level.
-            hit, hit_score = None, 0
-            for el in dlg.locator("a, button, [role=treeitem], [role=button], [role=option], "
-                                  "span.a-declarative, li > span, summary").all():
-                try:
-                    if not el.is_visible():
-                        continue
-                    score = self._cat_score(el.inner_text(), part)
-                except Exception:  # noqa: BLE001
-                    continue
-                if score > hit_score:
-                    hit, hit_score = el, score
-            if hit is None or hit_score < 2:
-                return False
-            before = dlg.inner_text()
-            hit.click()
-            self._wait_for_change(dlg, before)
-        return False
+        def free(state: dict) -> list[dict]:
+            return [b for b in state["boxes"] if not b["checked"] and " > ".join([*trail, b["text"]]) not in taken]
 
-    def _choose_categories(self, pid: str, cats: list[str]) -> dict:
-        value = "; ".join(cats)
+        def tick(b: dict) -> str | None:
+            n = self._picker(dlg)["count"]
+            if not self._tick_box(dlg.locator("input[type=checkbox]").nth(b["i"])):
+                return None
+            after = self._picker(dlg)["count"]
+            if n is not None and after is not None and after <= n:
+                log.info("KDP did not count the placement %s", b["text"])
+                return None
+            return " > ".join([*trail, b["text"]])
+
+        def open_sub(label: str, state: dict) -> dict | None:
+            for sub in state["subs"]:
+                if label in sub["options"]:
+                    if not self._select_in(dlg.locator("select").nth(sub["i"]), label):
+                        return None
+                    new = self._wait_picker(dlg, state)
+                    if new is not None:
+                        trail.append(label)
+                    return new
+            return None
+
+        # 1. The names as suggested, level by level.
+        wanted = list(rest)
+        for part in rest:
+            boxes, subs = free(st), [o for s in st["subs"] for o in s["options"]]
+            b_at, b_score = self._match_category([b["text"] for b in boxes], part)
+            s_at, s_score = self._match_category(subs, part)
+            is_last = part == rest[-1]
+            if b_at >= 0 and (b_score > s_score or (is_last and b_score == s_score)):
+                return tick(boxes[b_at])
+            if s_at >= 0:
+                new = open_sub(subs[s_at], st)
+                if new is None:
+                    return None
+                st = new
+                wanted.remove(part)
+        # 2. The closest names KDP offers, deepest level first; a sub-category is opened if it fits.
+        for part in reversed(wanted):
+            boxes = free(st)
+            at = self._close_category([b["text"] for b in boxes], part, self._PLACE_ALIASES)
+            if at >= 0:
+                return tick(boxes[at])
+            subs = [o for s in st["subs"] for o in s["options"]]
+            at = self._close_category(subs, part, self._PLACE_ALIASES)
+            if at >= 0:
+                new = open_sub(subs[at], st)
+                if new is None:
+                    return None
+                st = new
+                boxes = free(st)
+                for other in reversed(wanted):  # what it was about, among the placements in there
+                    at = self._close_category([b["text"] for b in boxes], other, self._PLACE_ALIASES)
+                    if at >= 0:
+                        return tick(boxes[at])
+                break
+        # 3. A placement fully named by the book's title/keywords, then KDP's "General".
+        boxes, words = free(st), self._cat_tokens(hints)
+        for b in boxes:
+            t = self._cat_tokens(b["text"])
+            if t and t <= words:
+                return tick(b)
+        for name in ("General", trail[-1] if trail else ""):
+            for b in boxes:
+                if trail and name and self._cat_norm(b["text"]) == self._cat_norm(name):
+                    return tick(b)
+        return None
+
+    _SHOWN_CATS_JS = """() => {
+        const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+        const rx = /^Kindle (e?Books|Store)\\s*[›>]/i;
+        // An element holding exactly one path; the path's parts may be separate spans and links inside it.
+        const one = (el) => { const t = clean(el && el.textContent);
+            return rx.test(t) && (t.match(/Kindle (e?Books|Store)/gi) || []).length === 1; };
+        const out = [];
+        for (const el of document.querySelectorAll('body *')) {
+            if (!one(el) || one(el.parentElement) || el.closest('[role=dialog], .a-popover, script, style')) continue;
+            if (!el.getClientRects().length) continue;
+            const t = clean(el.textContent).replace(/(edit|choose) categories.*$/i, '').replace(/^Kindle (e?Books|Store)\\s*[›>]\\s*/i, '').replace(/[^\\w)]+$/, '');
+            const path = t.split(/\\s*[›>]\\s*/).filter(Boolean).join(' > ');
+            if (path && !out.includes(path)) out.push(path);
+        }
+        return out;
+    }"""
+
+    def _shown_categories(self) -> list[str]:
+        """The categories KDP's details page lists as saved ("Your title's current categories")."""
+        try:
+            return self.page.evaluate(self._SHOWN_CATS_JS) or []
+        except Exception as e:  # noqa: BLE001
+            log.info("saved categories not readable: %s", e)
+            return []
+
+    def _categories_saved(self) -> bool:
+        """KDP renames its button from "Choose categories" to "Edit categories" once some are saved."""
+        return bool(self._shown_categories()) or \
+            self.page.locator("#categories-modal-button, button").filter(
+                has_text=re.compile(r"edit categories", re.I)).count() > 0
+
+    def _close_category_dialog(self) -> None:
+        """Leave the picker without saving, so it never blocks the rest of the page."""
+        dlg = self._category_dialog()
+        if dlg is None:
+            return
+        try:
+            cancel = dlg.get_by_role("button", name=re.compile(r"^\s*cancel", re.I))
+            if cancel.count():
+                cancel.first.click(timeout=3000)
+            else:
+                self.page.keyboard.press("Escape")
+            if self._wait_category_dialog(False, 3000) is not None:
+                self.page.keyboard.press("Escape")
+        except Exception as e:  # noqa: BLE001
+            log.info("category picker not closed: %s", e)
+
+    @staticmethod
+    def _category_hints(meta: dict) -> str:
+        return " ".join([meta.get("title") or "", meta.get("subtitle") or "", " ".join(meta.get("keywords") or [])])
+
+    @staticmethod
+    def _book_categories(meta: dict) -> list[str]:
+        """The approved categories; if there are none, suggestions from the book's own metadata."""
+        cats = [(c.get("category") if isinstance(c, dict) else str(c)) or "" for c in meta.get("categories") or []]
+        cats = [c for c in cats if c.strip()]
         if not cats:
-            return {"field": "categories", "status": "manual", "value": "(no suggestions — choose in KDP)"}
+            from ..agents.metadata import fallback_categories
+            text = " ".join([meta.get("title") or "", meta.get("subtitle") or "", " ".join(meta.get("keywords") or []),
+                             re.sub(r"<[^>]+>", " ", meta.get("description") or "")])
+            cats = [c["category"] for c in fallback_categories(text)]
+        return cats[:3]
+
+    def _choose_categories(self, pid: str, cats: list[str], hints: str = "") -> dict:
+        value = "; ".join(cats)
+        current = self._shown_categories()
+        if current:  # already saved on this draft (by you or an earlier run): keep them
+            return {"field": "categories", "status": "verified", "value": "; ".join(current),
+                    "note": "Already saved in KDP; kept as they are."}
+        chosen: list[str] = []
         try:
             if not self._click(self.sel["details"]["categories_button"]):
                 return {"field": "categories", "status": "not_found", "value": value}
-            self.page.wait_for_timeout(1500)
-            dlg = self._category_dialog()
+            dlg = self._wait_category_dialog(True)
             if dlg is None:
                 return {"field": "categories", "status": "not_found", "value": value}
+            self.page.wait_for_timeout(1000)  # the lists load after the window opens
             self._snapshot(pid, "categories_picker")
-            chosen = []
+            notes = []
             for path in cats[:3]:
                 parts = [x.strip() for x in re.split(r"\s*[>›]\s*", path) if x.strip()]
-                if len(parts) == 1:
-                    parts.append("General")
+                if len(parts) > 1 and re.match(r"(?i)kindle (e?books|store)$", parts[0]):
+                    parts = parts[1:]
+                if not parts:
+                    continue
                 try:
-                    if self._pick_category_path(dlg, parts):
-                        chosen.append(path)
+                    got = self._pick_category_path(dlg, parts, hints, set(chosen))
                 except Exception as e:  # noqa: BLE001
                     log.info("category %s not picked: %s", path, e)
+                    continue
+                if got:
+                    chosen.append(got)
+                    if self._cat_norm(got) != self._cat_norm(" ".join(parts)):
+                        notes.append(f"'{path}' is not a KDP category; chose the closest, '{got}'")
+                else:
+                    notes.append(f"nothing in KDP's list fits '{path}'")
             if not chosen:
-                return {"field": "categories", "status": "not_found", "value": value}
+                self._close_category_dialog()
+                return {"field": "categories", "status": "not_found", "value": value, "note": "; ".join(notes)}
+            self._snapshot(pid, "categories_chosen")
             save = dlg.get_by_role("button", name=re.compile(r"^\s*save", re.I))
-            if not save.count():
-                return {"field": "categories", "status": "not_found", "value": value}
-            save.first.click()
-            self.page.wait_for_timeout(1200)
-            still_open = self._category_dialog() is not None
-            body = self._cat_norm(self.page.inner_text("body"))
-            shown = [c for c in chosen if self._cat_norm(re.split(r"\s*[>›]\s*", c)[-1]) in body]
-            if still_open or not shown:
-                return {"field": "categories", "status": "mismatch", "value": "; ".join(chosen),
+            if save.count():
+                save.first.click()
+            still_open = self._wait_category_dialog(False) is not None
+            if still_open:
+                self._close_category_dialog()
+            self.page.wait_for_timeout(500)
+            shown = {self._cat_norm(c) for c in self._shown_categories()}
+            missing = [c for c in chosen if self._cat_norm(c) not in shown] if shown else []
+            r = {"field": "categories", "value": "; ".join(chosen)}
+            if notes:
+                r["note"] = "; ".join(notes)
+            if still_open or missing or not self._categories_saved():
+                return {**r, "status": "mismatch",
                         "note": "Selected in KDP's picker, but the page does not show them as saved."}
-            return {"field": "categories", "status": "verified", "value": "; ".join(shown)}
+            if notes:
+                activity.record(pid, "KDP categories: " + "; ".join(notes), stage="kdp_upload")
+            return {**r, "status": "verified"}
         except Exception as e:  # noqa: BLE001
             log.info("category picker failed: %s", e)
+            self._close_category_dialog()
             return {"field": "categories", "status": "not_found", "value": value}
 
     def _find_on_bookshelf(self, title: str) -> str | None:
@@ -1095,6 +1341,7 @@ class KdpAgent:
 
     # What a message is about, by its wording: (field key, label shown to the user).
     _DETAIL_FIELDS = [
+        (r"title creation limit", "title_limit", "Amazon's weekly limit"),
         (r"categor", "categories", "Categories"),
         (r"keyword", "keywords", "Keywords"),
         (r"description", "description", "Description"),
@@ -1132,6 +1379,11 @@ class KdpAgent:
             const t = txt(el);
             if (t && t.length < 600) add(contextOf(el), t);
         }
+        // A pop-up that stops the save, e.g. "Title creation limit reached".
+        for (const el of document.querySelectorAll('[role=dialog], .a-popover-modal, .a-modal-scroller')) {
+            const t = txt(el);
+            if (el.getClientRects().length && t.length < 600 && /limit|unable|cannot|can't|error|problem/i.test(t)) add('KDP pop-up', t);
+        }
         // 2. Fields the page itself marks invalid.
         for (const el of document.querySelectorAll('[aria-invalid=true]')) {
             if (!vis(el)) continue;
@@ -1164,9 +1416,8 @@ class KdpAgent:
                 loc = self._locate(spec)
                 if loc is not None and loc.is_visible() and not (loc.input_value() or "").strip():
                     raw.append({"context": label, "message": "empty"})
-            chosen = self.page.locator("#chosen-cats, [id*='selected-categories'], .selected-categories")
             if self.page.locator("#categories-modal-button, button:has-text('Choose categories')").count() and \
-                    (not chosen.count() or not chosen.first.inner_text().strip()):
+                    not self._categories_saved():
                 raw.append({"context": "Categories", "message": "no category chosen"})
         except Exception:  # noqa: BLE001
             pass
@@ -1176,6 +1427,8 @@ class KdpAgent:
             # The message's own wording decides first ("Missing: title, description" names two fields);
             # the surrounding question/label only when the message names none.
             hits = [(k, lab) for rx, k, lab in self._DETAIL_FIELDS if re.search(rx, msg, re.I)]
+            if any(k == "title_limit" for k, _ in hits):
+                hits = hits[:1]
             if not hits:
                 hits = [next(((k, lab) for rx, k, lab in self._DETAIL_FIELDS
                               if re.search(rx, r.get("context") or "", re.I)),
@@ -1223,6 +1476,9 @@ class KdpAgent:
             if "adult_content" in flagged and ok(self._set_radio(
                     "adult_content", sd["adult_yes" if meta.get("adult_content") else "adult_no"])):
                 done.append("primary audience answer")
+            if "categories" in flagged and ok(self._choose_categories(
+                    pid, self._book_categories(meta), self._category_hints(meta))):
+                done.append("categories")
         except Exception as e:  # noqa: BLE001
             log.info("re-filling flagged details failed: %s", e)
         return done
@@ -1248,6 +1504,10 @@ class KdpAgent:
             lines.append("BookPilot already re-filled " + ", ".join(refilled) + " and tried again; KDP still did "
                          "not accept the page.")
         fields = {p["field"] for p in problems}
+        if "title_limit" in fields:
+            lines.append("Amazon only lets an account create a limited number of new books per week. Nothing in your "
+                         "book is wrong: wait until the reset day in the message, then click Continue, or open an "
+                         "existing unfinished draft on your Bookshelf and use that one.")
         if "categories" in fields:
             lines.append("Categories: click 'Choose categories' (or 'Edit categories') in the KDP window, pick 1 to 3 "
                          "and click Save. KDP's category picker often needs you to do this yourself.")
@@ -1350,14 +1610,11 @@ class KdpAgent:
             outcome, text = self._wait_for_text(sc["cover_success_text"], 600, label="cover processing")
             results.append({"field": "cover", "status": "verified" if outcome == "success" else outcome,
                             "value": Path(d["cover_path"]).name, "kdp_message": text[:300]})
-        # AI disclosure (user's own answer)
-        ai_used = d["opts"].get("ai_used")
-        r = {**self._set_radio("ai_disclosure", sc["ai_question_yes" if ai_used else "ai_question_no"]),
-             "value": "Yes" if ai_used else "No"}
-        if ai_used and r["status"] == "verified":
-            r = {**r, "status": "manual", "value": "Yes — complete KDP's follow-up questions: "
-                                                    + (d["opts"].get("ai_details") or "")}
-        results.append(r)
+        # AI disclosure (the publishing options' answer) and KDP's follow-up questions
+        ai_results = self._answer_ai(pid, d["opts"])
+        results += ai_results
+        # Nothing above may have changed the DRM answer, which cannot be undone after publishing.
+        results[0].update(self._set_radio("drm", sc["drm_yes" if d["opts"].get("drm") else "drm_no"]))
         save_draft = self._locate(self.sel["details"]["save_draft"])
         problems = [x for x in results if x["status"] not in ("verified",)]
         uploads_ok = all(x["status"] == "verified" for x in results if x["field"] in ("manuscript", "cover"))
@@ -1380,10 +1637,199 @@ class KdpAgent:
         action = self._preview_action()
         manual_fields = [x for x in problems if x["field"] not in ("manuscript", "cover")]
         if manual_fields:
-            action["instructions"] = [f"Also set: {x['field']} → {x.get('value', 'see Publishing Centre')}"
+            action["instructions"] = [f"Also set: {x.get('label') or x['field']} → "
+                                      f"{x.get('value') or 'see Publishing Centre'}"
                                       for x in manual_fields] + action["instructions"]
             action["fields"] = results
         raise ManualStep(action)
+
+    # KDP's "Did you use AI tools in creating texts, images, and/or translations in your book?".
+    # Its Yes/No are rows of an Amazon accordion (<div role="radio" class="a-accordion-row-a11y">), not
+    # <input type="radio">. The rows are found inside the smallest part of the page that holds the question,
+    # so another "Yes" on the page (DRM!) can never be picked instead.
+    _AI_ROWS_JS = """() => {
+        const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+        const rx = /did you use (any )?(ai|artificial intelligence)\\b/i;
+        const isRadio = '[role=radio], input[type=radio]';
+        let box = null;
+        for (const el of document.querySelectorAll('body *')) {  // document order: the last match is the innermost
+            if (/^(SCRIPT|STYLE)$/.test(el.tagName) || !rx.test(clean(el.textContent)) || !el.querySelector(isRadio)) continue;
+            if (!box || box.contains(el)) box = el;
+        }
+        document.querySelectorAll('[data-bp-ai-row]').forEach((e) => e.removeAttribute('data-bp-ai-row'));
+        if (!box) return {};
+        box.setAttribute('data-bp-ai-box', '1');
+        const on = (el) => el.tagName === 'INPUT' ? el.checked :
+            (el.getAttribute('aria-checked') === 'true' || !!el.querySelector('.a-icon-radio-active'));
+        const textOf = (el) => {
+            const by = el.getAttribute('aria-labelledby');
+            const cands = [el.getAttribute('aria-label'), by && (document.getElementById(by.split(' ')[0]) || {}).textContent,
+                el.labels && el.labels[0] && el.labels[0].textContent, el.textContent,
+                (el.closest('label, .a-accordion-row-container, .a-box') || {}).textContent];
+            return clean(cands.map(clean).find(Boolean));
+        };
+        const out = {};
+        for (const el of box.querySelectorAll(isRadio)) {
+            const m = textOf(el).match(/^(yes|no)(?![a-z])/i);
+            if (!m || out[m[1].toLowerCase()]) continue;
+            const k = m[1].toLowerCase();
+            el.setAttribute('data-bp-ai-row', k);
+            out[k] = {checked: on(el)};
+        }
+        return out;
+    }"""
+
+    def _answer_ai_question(self, yes: bool) -> dict:
+        r = {"field": "ai_disclosure", "label": "Did you use AI tools?", "value": "Yes" if yes else "No"}
+        want, other = ("yes", "no") if yes else ("no", "yes")
+
+        def chosen(ms: int = 2000) -> bool:
+            waited = 0
+            while True:
+                rows = self.page.evaluate(self._AI_ROWS_JS) or {}
+                if (rows.get(want) or {}).get("checked") and not (rows.get(other) or {}).get("checked"):
+                    return True
+                if waited >= ms:
+                    return False
+                self.page.wait_for_timeout(250)
+                waited += 250
+        try:
+            rows = self.page.evaluate(self._AI_ROWS_JS) or {}
+            if want not in rows:
+                # A layout without that question text: the older field names, if KDP ever brings them back.
+                loc = self._locate({"selectors": self.sel["content"]["ai_question_" + want]["selectors"]})
+                if loc is None:
+                    return {**r, "status": "not_found"}
+                loc.check(force=True, timeout=5000)
+                return {**r, "status": "verified" if loc.is_checked() else "mismatch"}
+            if chosen(0):
+                return {**r, "status": "verified"}
+            row = self.page.locator(f"[data-bp-ai-row='{want}']")
+            tries = [
+                lambda: row.click(timeout=4000),
+                lambda: row.locator("a, label, i, span, h5").first.click(timeout=4000),
+                lambda: (row.focus(timeout=2000), self.page.keyboard.press("Space")),
+                lambda: row.click(force=True, timeout=4000),
+            ]
+            for attempt in tries:
+                try:
+                    attempt()
+                except Exception as e:  # noqa: BLE001
+                    log.info("AI question click: %s", str(e).splitlines()[0] if str(e) else type(e).__name__)
+                    continue
+                if chosen():
+                    return {**r, "status": "verified"}
+            return {**r, "status": "mismatch"}
+        except Exception as e:  # noqa: BLE001
+            log.info("AI question not answered: %s", e)
+            return {**r, "status": "mismatch"}
+
+    _AI_LEVEL_KEYS = (("texts", "text", "ai_text_level"), ("images", "images", "ai_images_level"),
+                      ("translations", "translations", "ai_translation_level"))
+
+    @staticmethod
+    def _ai_level_option(options: list[str], want: str) -> str | None:
+        """KDP's wording for one of our five answers (same words, whatever the punctuation)."""
+        def norm(t: str) -> str:
+            return re.sub(r"[^a-z]+", " ", t.lower()).strip()
+
+        def kind(t: str) -> tuple | None:
+            t = norm(t)
+            if t == "none" or t.startswith("none "):
+                return ("none",)
+            amount = "entire" if "entire" in t else "some" if "some" in t else None
+            edit = "extensive" if "extensive" in t else "minimal" if "minimal" in t or "no editing" in t else None
+            return (amount, edit) if amount and edit else None
+        exact = [o for o in options if norm(o) == norm(want)]
+        if exact:
+            return exact[0]
+        same = [o for o in options if kind(o) and kind(o) == kind(want)]
+        return same[0] if len(same) == 1 else None
+
+    def _answer_ai(self, pid: str, opts: dict) -> list[dict]:
+        """Answer KDP's AI question and its follow-ups from the publishing options; one result per
+        answer, each read back from the page. An unanswered option is left to the user."""
+        used = bool(opts.get("ai_used"))
+        out = [self._answer_ai_question(used)]
+        if not used or out[0]["status"] != "verified":
+            return out
+        sels = {key: self.page.locator(f"select#generative-ai-questionnaire-{suffix}")
+                for key, suffix, _ in self._AI_LEVEL_KEYS}
+        if not all(x.count() for x in sels.values()):
+            ok, done = self._answer_ai_followups(opts)
+            out.append({"field": "ai_followups", "label": "AI follow-up questions",
+                        "status": "verified" if ok else "manual",
+                        "value": "; ".join(done) if ok else "choose how much of the texts, images and translations "
+                                                            "is AI-generated"})
+        else:
+            for key, _, opt in self._AI_LEVEL_KEYS:
+                r = {"field": f"ai_{key}", "label": f"AI-generated {key}", "value": opts.get(opt) or ""}
+                if not opts.get(opt):
+                    out.append({**r, "status": "manual"})
+                    continue
+                sel, label, waited = sels[key].first, None, 0
+                while label is None and waited <= 6000:  # the options can load after "Yes" opens the row
+                    label = self._ai_level_option(
+                        sel.evaluate("(s) => [...s.options].map((o) => o.textContent.trim())"), opts[opt])
+                    if label is None:
+                        self.page.wait_for_timeout(300)
+                        waited += 300
+                ok = label is not None and self._select_in(sel, label)
+                out.append({**r, "status": "verified" if ok else "mismatch"})
+            self.page.wait_for_timeout(500)
+            out += self._fill_ai_tools(opts)
+            # Re-read every answer: a later one must not have reset an earlier one.
+            for r, (key, _, opt) in zip(out[1:4], self._AI_LEVEL_KEYS):
+                if r["status"] == "verified":
+                    now = sels[key].first.evaluate("(s) => (s.options[s.selectedIndex] || {}).textContent || ''")
+                    if self._ai_level_option([now.strip()], opts[opt]) is None:
+                        r["status"] = "mismatch"
+        good = [f"{r['label']}: {r['value']}" for r in out if r["status"] == "verified"]
+        if all(r["status"] == "verified" for r in out) and pid not in getattr(self, "_ai_reported", set()):
+            self._ai_reported = getattr(self, "_ai_reported", set()) | {pid}
+            activity.record(pid, "Answered KDP's AI questions from your publishing options — " + "; ".join(good),
+                            stage="kdp_content")
+        return out
+
+    # Text boxes KDP shows next to a follow-up answer ("which tools did you use?"), each matched to the
+    # question whose dropdown it follows.
+    _AI_TOOLS_JS = """(ids) => {
+        const sels = ids.map(([key, id]) => [key, document.getElementById(id)]).filter((x) => x[1]);
+        const box = sels[0] && (document.querySelector('[data-bp-ai-box]') || sels[0][1].closest('.a-box, fieldset, section'));
+        if (!box) return [];
+        const out = [];
+        for (const el of box.querySelectorAll('input[type=text], input:not([type]), textarea')) {
+            if (!el.getClientRects().length || el.disabled || el.readOnly) continue;
+            const before = sels.filter(([, s]) => s.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+            if (!before.length) continue;
+            el.setAttribute('data-bp-ai-tool', out.length);
+            out.push(before[before.length - 1][0]);
+        }
+        return out;
+    }"""
+
+    def _fill_ai_tools(self, opts: dict) -> list[dict]:
+        tool = (opts.get("ai_tool") or "").strip()
+        levels = {key: opts.get(opt) for key, _, opt in self._AI_LEVEL_KEYS}
+        out = []
+        for i, key in enumerate(self.page.evaluate(
+                self._AI_TOOLS_JS, [[k, f"generative-ai-questionnaire-{x}"] for k, x, _ in self._AI_LEVEL_KEYS])):
+            if levels.get(key) in (None, "None"):
+                continue
+            r = {"field": f"ai_{key}_tool", "label": f"AI tool used for {key}", "value": tool}
+            loc = self.page.locator(f"[data-bp-ai-tool='{i}']")
+            try:
+                if not (loc.input_value() or "").strip():
+                    if not tool:
+                        out.append({**r, "status": "manual"})
+                        continue
+                    loc.fill(tool)
+                    loc.blur()
+                out.append({**r, "status": "verified" if loc.input_value().strip() else "mismatch"})
+            except Exception as e:  # noqa: BLE001
+                log.info("AI tool box for %s not filled: %s", key, e)
+                out.append({**r, "status": "mismatch"})
+        return out
 
     _AI_MARK_JS = """(answers) => {
         const norm = (t) => (t || '').toLowerCase().replace(/\\s+/g, ' ').trim();
@@ -1479,19 +1925,14 @@ class KdpAgent:
         sc = self.sel["content"]
         opts = d["opts"]
         drm = self._set_radio("drm", sc["drm_yes" if opts.get("drm") else "drm_no"])
-        ai = self._set_radio("ai_disclosure", sc["ai_question_yes" if opts.get("ai_used") else "ai_question_no"])
+        ai = self._answer_ai(pid, opts)
         todo = []
         if drm["status"] != "verified":
             todo.append("Digital Rights Management: choose " + ("'Yes'" if opts.get("drm") else "'No'") + ".")
-        if ai["status"] != "verified":
+        if ai[0]["status"] != "verified":
             todo.append("'Did you use AI tools…': choose " + ("'Yes'" if opts.get("ai_used") else "'No'") + ".")
-        if opts.get("ai_used"):
-            ok_ai, set_ai = self._answer_ai_followups(opts)
-            if set_ai:
-                activity.record(pid, "Answered KDP's AI questions from your publishing options: " + "; ".join(set_ai),
-                                stage="kdp_content")
-            if not ok_ai:
-                todo += self._ai_followup_instructions(opts)
+        if any(r["status"] != "verified" for r in ai[1:]):
+            todo += self._ai_followup_instructions(opts)
         attestation = self._unticked_attestation()
         if attestation and d["confs"].get("authorize_kdp_attestation"):
             # You authorised this in the Publishing Centre (optional confirmation).

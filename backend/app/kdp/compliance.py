@@ -55,6 +55,8 @@ def evaluate(db: Session, project: Project, *, for_action: str = "upload") -> di
     sub = services.submission(db, pid, create=False)
     opts = (sub.publishing_options if sub else {}) or {}
     confs = (sub.confirmations if sub else {}) or {}
+    from .. import writing
+    written_here = writing.is_written(pid)
 
     # --- manuscript & production readiness
     checks.append(_check("manuscript_approved", "Manuscript reviewed and approved",
@@ -171,7 +173,13 @@ def evaluate(db: Session, project: Project, *, for_action: str = "upload") -> di
     else:
         checks.append(_check("rights", "Publishing rights declared", "pass", "You declared you hold the copyright."))
 
-    if opts.get("ai_used") is None:
+    if opts.get("ai_used") is None and written_here:
+        opts = {**opts, "ai_used": True}
+    if opts.get("ai_used") is False and written_here:
+        checks.append(_check("ai_disclosure", "AI-content disclosure answered", "warn",
+                             "You answered No, but BookPilot's AI wrote this book. Amazon requires AI-generated text "
+                             "to be disclosed: choose Yes."))
+    elif opts.get("ai_used") is None:
         checks.append(_check("ai_disclosure", "AI-content disclosure answered", "fail",
                              "KDP asks whether AI tools generated text, images or translations. Answer it yourself."))
     else:

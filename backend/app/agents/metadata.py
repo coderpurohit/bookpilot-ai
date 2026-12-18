@@ -41,6 +41,11 @@ CATEGORY_HINTS: dict[str, list[str]] = {
     "Business & Money > Management & Leadership": ["leadership", "management", "team", "manager", "organization"],
     "Business & Money > Personal Finance": ["money", "budget", "invest", "savings", "retirement", "debt"],
     "Self-Help > Personal Transformation": ["habits", "mindset", "goals", "growth", "motivation", "success"],
+    "Self-Help > Stress Management": ["stress", "anxiety", "burnout", "calm", "overwhelm", "coping", "resilience"],
+    "Self-Help > Motivational": ["motivational", "inspire", "inspiration", "courage", "purpose", "dreams"],
+    "Self-Help > Happiness": ["happiness", "joy", "gratitude", "contentment"],
+    "Self-Help > Self-Esteem": ["self-esteem", "confidence", "self-worth", "self-doubt"],
+    "Self-Help > Time Management": ["productivity", "procrastination", "time management", "schedule"],
     "Health, Fitness & Dieting": ["health", "diet", "exercise", "nutrition", "fitness", "weight", "sleep"],
     "Computers & Technology > Programming": ["code", "function", "python", "javascript", "software", "programming"],
     "Computers & Technology > AI & Machine Learning": ["machine learning", "neural", "model", "artificial intelligence"],
@@ -129,6 +134,20 @@ def _categories_rule(full_text: str) -> list[dict]:
             scores.append((s, cat))
     scores.sort(reverse=True)
     return [{"category": c, "score": s, "reason": "keyword match"} for s, c in scores[:MAX_CATEGORIES]]
+
+
+def fallback_categories(text: str, fiction: bool | None = None) -> list[dict]:
+    """Category suggestions that are never empty: by the text's own words, else a broad one."""
+    found = _categories_rule(text or "")
+    if fiction is False:
+        found = [c for c in found if not re.search(r"(?i)(?<!non)\bfiction\b|^romance", c["category"])]
+    if found:
+        return found
+    if fiction is None:
+        fiction = bool(re.search(r"(?i)\b(a novel|novella|short stories|fiction)\b", text or "")) \
+            and not re.search(r"(?i)non-?fiction", text or "")
+    return [{"category": "Literature & Fiction > General" if fiction else "Nonfiction > General",
+             "reason": "broad default: nothing in the text pointed to a category — please check it"}]
 
 
 _JUNK = re.compile(r"^(?:\(?anonymous\)?|untitled\d*|unknown|none|null|document\d*|book\d*|title|"
@@ -304,13 +323,14 @@ def ai_based(context: dict[str, Any]) -> dict[str, Any] | None:
         "claims like 'bestseller', 'free', or references to other authors or brands. Respond ONLY with JSON: "
         "{\"title\": str, \"subtitle\": str, \"description\": str (120-250 words, may use <p>, <b>, <i>), "
         "\"keywords\": [up to 7 short search phrases, each under 50 characters, no words already in the title], "
-        "\"categories\": [up to 3 Amazon-style category paths like 'Literature & Fiction > Literary Fiction'], "
+        "\"categories\": [1 to 3 category paths, the best fit first, copied exactly from category_options], "
         "\"target_audience\": str, \"reasoning\": str}"
     )
     user = json.dumps({
         "title_found_in_the_book": best_title_author(context)[0],
         "chapter_titles": [c["title"] for c in context["chapters"]][:60],
         "language": context.get("language", "en"),
+        "category_options": list(CATEGORY_HINTS),
         "excerpt": _sample_for_prompt(context["chapters"]),
     }, ensure_ascii=False)
     out = llm.chat_json(system, user, temperature=0.4, max_tokens=1500)
@@ -331,8 +351,8 @@ def ai_based(context: dict[str, Any]) -> dict[str, Any] | None:
             desc = alt
     out["description"] = desc
     kws = [str(k).strip()[:MAX_KEYWORD_LEN] for k in out.get("keywords", []) if str(k).strip()][:MAX_KEYWORDS]
-    cats = [{"category": str(c)[:200], "reason": "suggested by local model"}
-            for c in out.get("categories", [])][:MAX_CATEGORIES]
+    cats = [{"category": str(c).strip()[:200], "reason": "suggested by local model"}
+            for c in out.get("categories") or [] if str(c).strip()][:MAX_CATEGORIES]
     real_title, real_sub, _ = best_title_author(context)
     found_in_book = bool(clean_field((context.get("pdf_metadata") or {}).get("title"), context.get("project_name", ""))
                          or title_page_guess(context.get("title_page") or []).get("title"))

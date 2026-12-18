@@ -93,7 +93,9 @@ def upload_and_prepare(c: httpx.Client, pdf: Path, title: str, allow_dup=False) 
     c.put(f"{API}/projects/{pid}/metadata", json={
         "title": title, "subtitle": "A Novel", "author_first": "Test", "author_last": "Author",
         "keywords": ["lighthouse novel", "coastal fiction", "literary fiction"],
-        "categories": ["Literature & Fiction > Literary Fiction", "Self-Help > Personal Transformation"],
+        # The second and third are names the local AI suggested in a real run; KDP has neither.
+        "categories": ["Literature & Fiction > Literary Fiction", "Self-Help > Personal Growth",
+                       "Psychology & Mental Health > Coping"],
         "description": "<p>" + "For eleven years she kept the light on a changing coast. " * 6 + "</p>"})
     r = c.post(f"{API}/projects/{pid}/metadata/approve")
     assert r.status_code == 200, r.text
@@ -141,9 +143,16 @@ def kdp_flow(c: httpx.Client, pid: str) -> None:
     det = st["books"][s["kdp_document_id"]]["details"]
     assert det["description"].strip() and "eleven years" in det["description"], det  # registered by KDP's editor
     assert set(det["categories"].split(" | ")) == {"Literature & Fiction > Literary Fiction",
-                                                   "Self-Help > Personal Transformation"}, det["categories"]
+                                                   "Self-Help > Personal Transformation",
+                                                   "Health, Fitness & Dieting > Mental Health > Emotions"}, det["categories"]
     assert not st["published"]
+    content = {f["field"]: f["status"] for f in s["steps"]["content"]["details"]["fields"]}
+    for f in ("drm", "ai_disclosure", "ai_texts", "ai_images", "ai_translations", "ai_texts_tool"):
+        assert content.get(f) == "verified", content
+    assert "Also set" not in " ".join(s["manual_action"]["instructions"]), s["manual_action"]
+    step("AI question answered Yes with all follow-ups and the tool name before the preview stop")
     acts = " ".join(a.get("message", "") for a in c.get(f"{API}/projects/{pid}/activity").json())
+    assert "not a KDP category; chose the closest" in acts
     assert "re-filled description" in acts, "the rejected details page was not diagnosed and re-filled"
     step("KDP rejected the details page once ('Enter a description'): BookPilot read the error, re-filled the "
          "description and KDP accepted it")
