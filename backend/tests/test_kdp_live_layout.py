@@ -135,3 +135,12 @@ def test_written_book_discloses_ai_and_keeps_the_publishers_answers():
     o = ai_disclosure({"ai_used": True, "ai_images_level": "Some sections, with extensive editing",
                        "ai_tool": "Qwen 2.5 via Ollama (qwen3:14b)"}, "m", True)
     assert o["ai_images_level"].startswith("Some") and o["ai_tool"].startswith("qwen3:14b")
+
+
+def test_royalty_radio_not_its_hidden_mirror(agent):
+    # Live pricing page: on a second visit the hidden mirror already holds 70_PERCENT.
+    agent._page.set_content("""<input type="hidden" name="data[digital][royalty_rate]" value="70_PERCENT">
+        <label><input type="radio" name="data[digital][royalty_rate]-radio" value="35_PERCENT"> 35%</label>
+        <label><input type="radio" name="data[digital][royalty_rate]-radio" value="70_PERCENT"> 70%</label>""")
+    assert agent._set_radio("royalty", agent.sel["pricing"]["royalty_70"])["status"] == "verified"
+    assert agent._page.evaluate("document.querySelector('input:checked').value") == "70_PERCENT"

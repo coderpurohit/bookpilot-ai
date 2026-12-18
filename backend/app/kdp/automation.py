@@ -442,7 +442,10 @@ class KdpAgent:
         return None
 
     def _set_radio(self, name: str, spec: dict) -> dict:
-        loc = self._locate(spec) or self._radio_by_question(spec)
+        loc = self._locate(spec)
+        # KDP mirrors answers in <input type="hidden"> fields with the same name: never "click" those.
+        if loc is None or loc.evaluate("el => el.tagName === 'INPUT' && el.type === 'hidden'"):
+            loc = self._radio_by_question(spec)
         if loc is None:
             return {"field": name, "status": "not_found"}
         try:

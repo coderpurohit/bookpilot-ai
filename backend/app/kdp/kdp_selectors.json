@@ -340,7 +340,8 @@
     "royalty_35": {
       "type": "radio",
       "selectors": [
-        "input[name='data[digital][royalty_rate]'][value='35_PERCENT']",
+        "input[type='radio'][name='data[digital][royalty_rate]-radio'][value='35_PERCENT']",
+        "input[type='radio'][name='data[digital][royalty_rate]'][value='35_PERCENT']",
         "#data-digital-royalty-rate-35_PERCENT"
       ],
       "label": "35%"
@@ -348,7 +349,8 @@
     "royalty_70": {
       "type": "radio",
       "selectors": [
-        "input[name='data[digital][royalty_rate]'][value='70_PERCENT']",
+        "input[type='radio'][name='data[digital][royalty_rate]-radio'][value='70_PERCENT']",
+        "input[type='radio'][name='data[digital][royalty_rate]'][value='70_PERCENT']",
         "#data-digital-royalty-rate-70_PERCENT"
       ],
       "label": "70%"
