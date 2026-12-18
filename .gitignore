@@ -55,3 +55,4 @@ backend/tests/corpus/out/
 # Transfer leftovers (zips copied over from the laptop)
 New folder/
 *.zip
+demo/
