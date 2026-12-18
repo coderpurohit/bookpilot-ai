@@ -6,6 +6,7 @@
   Runs a separate, password-protected BookPilot (port 8001, data in data\live), opens a Cloudflare
   tunnel to it and redeploys the website with the tunnel's address. Your normal BookPilot and its
   books are not touched. Keep this window open; close it or press Ctrl+C to go offline.
+  While it runs the PC does not go to sleep, and BookPilot or the tunnel is restarted if it stops.
   See docs\DEPLOY.md.
 #>
 param([string]$Site = "https://bookpilot-ai-mu.vercel.app", [int]$Port = 8001)
@@ -20,8 +21,11 @@ $Local = "http://127.0.0.1:$Port"
 
 function Stop-WithMessage([string]$Text) { Write-Host $Text -ForegroundColor Red; exit 1 }
 function Get-Status([string]$Url) {
-    # HTTP status of a GET; 0 when nothing answers.
-    $code = & curl.exe -s -o NUL -m 15 -w "%{http_code}" $Url
+    # HTTP status of a GET; 0 when nothing answers. A tunnel is asked through Cloudflare's
+    # address, without looking up its own name: a new name takes up to a minute to exist, and whoever asks
+    # for it earlier is told for much longer that there is no such site.
+    $via = if ($Url -like "*.trycloudflare.com*") { @("--connect-to", "::api.trycloudflare.com:443") } else { @() }
+    $code = & curl.exe -s -o NUL -m 15 @via -w "%{http_code}" $Url
     return [int]$code
 }
 
@@ -59,66 +63,115 @@ if (Get-Command "ollama" -ErrorAction SilentlyContinue) {
     catch { Start-Process -WindowStyle Hidden -FilePath "ollama" -ArgumentList "serve" }
 }
 
-$server = $null; $tunnel = $null
-try {
-    Write-Host "1/4 Starting the live BookPilot on port $Port ..." -ForegroundColor Cyan
-    $env:BOOKPILOT_PASSWORD = $Password
-    $env:BOOKPILOT_PORT = "$Port"
-    $env:BOOKPILOT_HOST = "127.0.0.1"
-    $env:BOOKPILOT_DATA_DIR = $LiveData
-    $env:BOOKPILOT_CORS_ORIGINS = $Site
-    $server = Start-Process -FilePath $VenvPy -ArgumentList "run.py" -WorkingDirectory $Backend -NoNewWindow -PassThru `
+$script:server = $null; $script:tunnel = $null; $script:Url = $null
+
+function Stop-Tree($Process) {
+    if ($Process -and -not $Process.HasExited) { & taskkill.exe /PID $Process.Id /T /F *> $null }
+}
+
+function Start-Backend {
+    Stop-Tree $script:server
+    $settings = @{ PASSWORD = $Password; PORT = "$Port"; HOST = "127.0.0.1"; DATA_DIR = $LiveData; CORS_ORIGINS = $Site }
+    foreach ($k in $settings.Keys) { Set-Item "Env:BOOKPILOT_$k" $settings[$k] }
+    foreach ($log in "server.out.log", "server.err.log") {   # keep the log of the run before, to see why it stopped
+        $file = Join-Path $LiveData $log
+        if (Test-Path $file) { Move-Item -Force $file "$file.old" -ErrorAction SilentlyContinue }
+    }
+    $script:server = Start-Process -FilePath $VenvPy -ArgumentList "run.py" -WorkingDirectory $Backend -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $LiveData "server.out.log") -RedirectStandardError (Join-Path $LiveData "server.err.log")
-    foreach ($name in "PASSWORD", "PORT", "HOST", "DATA_DIR", "CORS_ORIGINS") { Remove-Item "Env:BOOKPILOT_$name" }
+    foreach ($k in $settings.Keys) { Remove-Item "Env:BOOKPILOT_$k" }
     for ($i = 0; $i -lt 60 -and (Get-Status "$Local/api/auth/status") -ne 200; $i++) { Start-Sleep -Milliseconds 500 }
     if ((Get-Status "$Local/api/projects") -ne 401) { throw "BookPilot did not start with its password. See data\live\server.err.log." }
+}
 
-    Write-Host "2/4 Opening the tunnel ..." -ForegroundColor Cyan
+function Start-Tunnel {
+    Stop-Tree $script:tunnel
     if (Test-Path $TunnelLog) { Remove-Item $TunnelLog }
     # The rewritten Host header keeps BookPilot's own check for unknown host names in place.
-    $tunnel = Start-Process -FilePath $Cloudflared -NoNewWindow -PassThru -RedirectStandardError $TunnelLog `
+    $script:tunnel = Start-Process -FilePath $Cloudflared -NoNewWindow -PassThru -RedirectStandardError $TunnelLog `
         -RedirectStandardOutput (Join-Path $LiveData "tunnel.out.log") `
         -ArgumentList "tunnel", "--no-autoupdate", "--url", $Local, "--http-host-header", "127.0.0.1:$Port"
-    $Url = $null
-    for ($i = 0; $i -lt 60 -and -not $Url; $i++) {
+    $new = $null
+    for ($i = 0; $i -lt 60 -and -not $new; $i++) {
         Start-Sleep -Seconds 1
-        if ($tunnel.HasExited) { throw "cloudflared stopped. See data\live\tunnel.log." }
+        if ($script:tunnel.HasExited) { throw "cloudflared stopped. See data\live\tunnel.log." }
         $m = Select-String -Path $TunnelLog -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($m) { $Url = $m.Matches[0].Value }
+        if ($m) { $new = $m.Matches[0].Value }
     }
-    if (-not $Url) { throw "Cloudflare gave no tunnel address. See data\live\tunnel.log." }
-
-    Write-Host "3/4 Checking that the tunnel asks for the password ..." -ForegroundColor Cyan
-    Start-Sleep -Seconds 5   # asking too early makes Windows remember that the name does not exist
+    if (-not $new) { throw "Cloudflare gave no tunnel address. See data\live\tunnel.log." }
     $code = 0
     for ($i = 0; $i -lt 30 -and $code -ne 401; $i++) {
-        $code = Get-Status "$Url/api/projects"
+        Start-Sleep -Seconds 3
+        $code = Get-Status "$new/api/projects"
         if ($code -eq 200) { throw "The tunnel answers WITHOUT a password. Going offline again." }
-        if ($code -ne 401) { Start-Sleep -Seconds 3 }
     }
     if ($code -ne 401) { throw "The tunnel does not answer (last status $code). See data\live\tunnel.log." }
+    $script:Url = $new
+}
 
-    Write-Host "4/4 Updating the website (about a minute) ..." -ForegroundColor Cyan
+function Update-Site {
     Push-Location (Join-Path $Root "frontend")
     try {
         $ErrorActionPreference = "Continue"
-        & npx.cmd --yes vercel@latest deploy --prod --yes --build-env "VITE_API_URL=$Url" *> (Join-Path $LiveData "vercel.log")
-        $deployed = $LASTEXITCODE
-        $ErrorActionPreference = "Stop"
+        & npx.cmd --yes vercel@latest deploy --prod --yes --build-env "VITE_API_URL=$($script:Url)" *> (Join-Path $LiveData "vercel.log")
+        if ($LASTEXITCODE -ne 0) { throw "The website could not be updated. See data\live\vercel.log (signed in? npx vercel login)." }
     } finally { Pop-Location }
-    if ($deployed -ne 0) { throw "The website could not be updated. See data\live\vercel.log (signed in? npx vercel login)." }
+}
 
+function Write-Note([string]$Text, [string]$Color = "Yellow") {
+    Write-Host "$(Get-Date -Format 'HH:mm:ss') $Text" -ForegroundColor $Color
+    Add-Content -Path (Join-Path $LiveData "go-live.log") -Value "$(Get-Date -Format 's') $Text" -Encoding utf8
+}
+
+# Keep the PC awake while this window is open (the screen may still turn off). Changes no Windows setting.
+$power = Add-Type -Name Power -Namespace BookPilot -PassThru -MemberDefinition `
+    '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+$power::SetThreadExecutionState([uint32]2147483649) | Out-Null   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+
+try {
+    Write-Host "1/3 Starting the live BookPilot on port $Port ..." -ForegroundColor Cyan
+    Start-Backend
+    Write-Host "2/3 Opening the tunnel and checking that it asks for the password ..." -ForegroundColor Cyan
+    Start-Tunnel
+    Write-Host "3/3 Updating the website (about a minute) ..." -ForegroundColor Cyan
+    Update-Site
     Write-Host ""
-    Write-Host "LIVE: $Site" -ForegroundColor Green
+    Write-Note "LIVE: $Site" "Green"
     Write-Host "Password: the BOOKPILOT_LIVE_PASSWORD line in $EnvFile"
-    Write-Host "Keep this window open and the PC awake. Close the window or press Ctrl+C to go offline."
-    while (-not $server.HasExited -and -not $tunnel.HasExited) { Start-Sleep -Seconds 2 }
-    Write-Host "BookPilot or the tunnel stopped; the website is offline. Logs: data\live" -ForegroundColor Yellow
+    Write-Host "Keep this window open. Close it or press Ctrl+C to go offline."
+
+    # Watchdog: look every 10 seconds, repair what stopped, keep trying.
+    $misses = 0; $slow = 0; $published = $script:Url
+    while ($true) {
+        Start-Sleep -Seconds 10
+        try {
+            $slow = if ((Get-Status "$Local/api/auth/status") -eq 200) { 0 } else { $slow + 1 }
+            if ($script:server.HasExited -or $slow -ge 6) {   # gone, or no answer for a minute or more
+                Write-Note "BookPilot stopped answering; starting it again."
+                Start-Backend; $slow = 0
+                Write-Note "BookPilot is back." "Green"
+            }
+            $misses = if ((Get-Status "$($script:Url)/api/auth/status") -eq 200) { 0 } else { $misses + 1 }
+            # cloudflared reconnects by itself after a short network problem and then keeps its address.
+            if ($script:tunnel.HasExited -or ($misses -ge 9 -and (Get-Status "https://www.cloudflare.com/") -gt 0)) {
+                Write-Note "The tunnel is gone; opening a new one and updating the website."
+                Start-Tunnel; $misses = 0
+            }
+            if ($published -ne $script:Url) {   # also retries an update that failed before
+                Update-Site; $published = $script:Url
+                Write-Note "LIVE again: $Site" "Green"
+            }
+        } catch {
+            Write-Note "$($_.Exception.Message) Trying again."
+            if ($_.Exception.Message -match "WITHOUT a password") { throw }
+            Start-Sleep -Seconds 20
+        }
+    }
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
 } finally {
-    foreach ($p in $tunnel, $server) {
-        if ($p -and -not $p.HasExited) { & taskkill.exe /PID $p.Id /T /F *> $null }
-    }
+    Stop-Tree $script:tunnel
+    Stop-Tree $script:server
+    $power::SetThreadExecutionState([uint32]2147483648) | Out-Null
 }
