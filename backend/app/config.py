@@ -18,6 +18,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
+# Playwright's Chromium for the KDP window lives in the project (tools/ms-playwright, put there by
+# setup.ps1) rather than in %LOCALAPPDATA%: a browser installed there from one app or user account
+# can be invisible to BookPilot started from another ("Executable doesn't exist").
+_PROJECT_BROWSERS = REPO_ROOT / "tools" / "ms-playwright"
+if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH") and _PROJECT_BROWSERS.exists():
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(_PROJECT_BROWSERS)
+
 
 def _default_tesseract() -> str:
     found = shutil.which("tesseract")

@@ -39,9 +39,14 @@ def _playwright_status() -> dict:
         roots.append(Path.home() / "Library/Caches/ms-playwright")
     else:
         roots.append(Path.home() / ".cache/ms-playwright")
-    found = [str(p) for r in roots if r.exists() for p in r.glob("chromium-*")]
+    exe = "chrome-win64/chrome.exe" if sys.platform == "win32" else "*"
+    found = [str(p) for r in roots if r.exists() for p in r.glob("chromium-*") if any(p.glob(exe))]
     if found:
         return {"available": True, "browser": found[-1]}
+    for fallback in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"):
+        if sys.platform == "win32" and Path(fallback).exists():
+            return {"available": True, "browser": fallback, "note": "Playwright Chromium missing; using this browser"}
     return {"available": False, "reason": "Chromium for Playwright is not installed. Run: "
                                           "python -m playwright install chromium"}
 

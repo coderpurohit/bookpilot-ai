@@ -76,7 +76,9 @@ Step "Installing Python dependencies"
 if ($LASTEXITCODE -ne 0) { Fail "pip install failed." }
 Ok "Python dependencies installed"
 
-Step "Installing Playwright Chromium (for the visible KDP browser window)"
+Step "Installing Playwright Chromium (for the visible KDP browser window) into tools\ms-playwright"
+# Kept in the project folder so BookPilot finds it however it is started (see backend/app/config.py).
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $Tools "ms-playwright"
 & $VenvPy -m playwright install chromium
 if ($LASTEXITCODE -ne 0) { Warn "Playwright Chromium install failed. You can instead set BOOKPILOT_KDP_BROWSER_CHANNEL=msedge in .env to use Microsoft Edge." }
 else { Ok "Chromium installed" }

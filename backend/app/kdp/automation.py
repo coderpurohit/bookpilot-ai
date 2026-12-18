@@ -201,7 +201,25 @@ class KdpAgent:
             kwargs["channel"] = s.kdp_browser_channel
         if s.kdp_browser_executable:
             kwargs["executable_path"] = s.kdp_browser_executable
-        self._ctx = self._pw.chromium.launch_persistent_context(**kwargs)
+        try:
+            self._ctx = self._pw.chromium.launch_persistent_context(**kwargs)
+        except Exception as first:  # noqa: BLE001
+            if s.kdp_browser_channel or s.kdp_browser_executable:
+                raise  # the user chose this browser: report its error as it is
+            # Playwright's own Chromium is missing or broken: use the installed Chrome, then Edge.
+            self._ctx = None
+            for channel in ("chrome", "msedge"):
+                try:
+                    self._ctx = self._pw.chromium.launch_persistent_context(**kwargs, channel=channel)
+                    log.warning("Playwright Chromium failed (%s); using installed %s for KDP", first, channel)
+                    activity.record(self.project_id, f"Playwright's Chromium is not available; using your installed "
+                                    f"{'Google Chrome' if channel == 'chrome' else 'Microsoft Edge'} for KDP",
+                                    stage="kdp_auth", level="warning")
+                    break
+                except Exception as e:  # noqa: BLE001
+                    log.warning("KDP browser channel %s failed: %s", channel, e)
+            if self._ctx is None:
+                raise first
         self._closed_flag = False
         self._ctx.on("close", lambda *_: setattr(self, "_closed_flag", True))
         self._ctx.set_default_timeout(15000)
