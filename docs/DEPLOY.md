@@ -67,10 +67,14 @@ For a URL that stays the same, use a named tunnel on a domain you own in Cloudfl
 `cloudflared tunnel route dns bookpilot api.yourdomain.com`, then
 `cloudflared tunnel run --url http://127.0.0.1:8000 bookpilot`.
 
-> **Security:** the tunnel makes your BookPilot reachable by anyone who knows the URL, and
-> BookPilot has no login of its own. It can start KDP actions on your account, so keep the URL
-> private. Run the tunnel only while you use it, or put Cloudflare Access (free for small teams)
-> in front of it.
+> **Security: read this before you start a tunnel.** BookPilot has no login of its own, and it can read your
+> manuscripts and start KDP actions on your account. The Vercel site is public and `VITE_API_URL` is built
+> into its JavaScript, so anyone who opens the site can find the tunnel URL and use your BookPilot: the URL
+> cannot be kept secret. `BOOKPILOT_CORS_ORIGINS` does not prevent this; it only restricts browsers.
+> Connect the site to your PC only with a login in front of the tunnel. Otherwise use BookPilot locally.
+
+Quick-tunnel URLs change on every start: each time, `VITE_API_URL` must be updated and the site redeployed.
+A named tunnel keeps its URL.
 
 ## 3. Frontend on Vercel
 
