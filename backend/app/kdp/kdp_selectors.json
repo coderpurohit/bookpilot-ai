@@ -1,0 +1,388 @@
+{
+  "_comment": "Locators for the KDP website. Amazon changes its UI without notice. Each field lists CSS selectors tried in order, then an accessible-label regex fallback. Every value BookPilot types is read back to verify it; anything that cannot be located becomes a guided manual step, never a silent success. Edit this file (or set BOOKPILOT_KDP_SELECTORS to a copy) to adapt to UI changes without code changes.",
+  "version": "2026-12-15",
+  "urls": {
+    "bookshelf": "{base}/bookshelf",
+    "new_ebook": "{base}/title-setup/kindle/new/details",
+    "details": "{base}/title-setup/kindle/{doc_id}/details",
+    "content": "{base}/title-setup/kindle/{doc_id}/content",
+    "pricing": "{base}/title-setup/kindle/{doc_id}/pricing"
+  },
+  "doc_id_regex": "/title-setup/kindle/([A-Za-z0-9_-]{6,})/(?:details|content|pricing)",
+  "auth": {
+    "signed_in_url_regex": "kdp\\.amazon\\.[a-z.]+/([a-z]{2}_[A-Z]{2}/)?(bookshelf|reports|title-setup)",
+    "signin_url_regex": "(/ap/signin|/ap/mfa|/ap/cvf|/ap/challenge|/signin|captcha)",
+    "bookshelf_markers": [
+      "#bookshelf-search-input",
+      "[data-testid='bookshelf']",
+      "text=/Your Books/i",
+      "text=/Bookshelf/i"
+    ]
+  },
+  "bookshelf": {
+    "search_input": [
+      "#podbookshelftable-search-input",
+      "#bookshelf-search-input",
+      "input[type='search']"
+    ],
+    "row_for_doc": [
+      "[id*='{doc_id}']",
+      "tr:has(a[href*='{doc_id}'])",
+      "div.bookshelf-row:has(a[href*='{doc_id}'])"
+    ],
+    "row_for_title": [
+      "tr:has-text(\"{title}\")",
+      "div[class*='bookshelf']:has-text(\"{title}\")"
+    ],
+    "status_words": {
+      "Live": "published",
+      "In review": "under_review",
+      "In Review": "under_review",
+      "Publishing": "under_review",
+      "In progress": "under_review",
+      "Blocked": "rejected",
+      "Rejected": "rejected",
+      "Action required": "rejected",
+      "Draft": "draft"
+    },
+    "asin_regex": "ASIN[:\\s]+([A-Z0-9]{10})"
+  },
+  "details": {
+    "language": {
+      "type": "select",
+      "selectors": [
+        "#data-language-native",
+        "select[name='data[language]']"
+      ],
+      "label": "^Language"
+    },
+    "title": {
+      "type": "text",
+      "selectors": [
+        "#data-title",
+        "input[name='data[title]']"
+      ],
+      "label": "^Book Title",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text",
+      "selectors": [
+        "#data-subtitle",
+        "input[name='data[subtitle]']"
+      ],
+      "label": "^Subtitle"
+    },
+    "edition": {
+      "type": "text",
+      "selectors": [
+        "#data-edition-number",
+        "input[name='data[edition_number]']"
+      ],
+      "label": "Edition"
+    },
+    "author_prefix": {
+      "type": "text",
+      "selectors": [
+        "#data-primary-author-prefix",
+        "input[name='data[primary_author][prefix]']"
+      ],
+      "label": "^Prefix"
+    },
+    "author_first": {
+      "type": "text",
+      "selectors": [
+        "#data-primary-author-first-name",
+        "input[name='data[primary_author][first_name]']"
+      ],
+      "label": "^First name",
+      "required": true
+    },
+    "author_middle": {
+      "type": "text",
+      "selectors": [
+        "#data-primary-author-middle-name",
+        "input[name='data[primary_author][middle_name]']"
+      ],
+      "label": "^Middle name"
+    },
+    "author_last": {
+      "type": "text",
+      "selectors": [
+        "#data-primary-author-last-name",
+        "input[name='data[primary_author][last_name]']"
+      ],
+      "label": "^Last name",
+      "required": true
+    },
+    "description": {
+      "type": "richtext",
+      "frames": [
+        "iframe.cke_wysiwyg_frame",
+        "#cke_editor1 iframe",
+        "iframe[title*='Rich Text']"
+      ],
+      "textareas": [
+        "#data-description",
+        "textarea[name='data[description]']",
+        "#editor1"
+      ],
+      "required": true
+    },
+    "rights_own": {
+      "type": "radio",
+      "selectors": [
+        "#non-public-domain",
+        "input[name='data[is_public_domain]'][value='false']"
+      ],
+      "label": "I own the copyright"
+    },
+    "rights_public_domain": {
+      "type": "radio",
+      "selectors": [
+        "#public-domain",
+        "input[name='data[is_public_domain]'][value='true']"
+      ],
+      "label": "public domain work"
+    },
+    "adult_no": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[is_adult_content]'][value='false']",
+        "#data-is-adult-content-false",
+        "input[name*='adult'][value='false']",
+        "input[type='radio'][id*='adult'][id*='false']"
+      ],
+      "question_text": "sexually explicit",
+      "answer": "No"
+    },
+    "adult_yes": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[is_adult_content]'][value='true']",
+        "#data-is-adult-content-true",
+        "input[name*='adult'][value='true']",
+        "input[type='radio'][id*='adult'][id*='true']"
+      ],
+      "question_text": "sexually explicit",
+      "answer": "Yes"
+    },
+    "keyword": {
+      "type": "text",
+      "selectors": [
+        "#data-keywords-{i}",
+        "input[name='data[keywords][{i}]']"
+      ],
+      "count": 7
+    },
+    "categories_button": {
+      "type": "button",
+      "selectors": [
+        "#categories-modal-button",
+        "button:has-text('Choose categories')",
+        "button:has-text('Edit categories')"
+      ]
+    },
+    "save_continue": {
+      "type": "button",
+      "selectors": [
+        "#save-and-continue-announce",
+        "button:has-text('Save and Continue')",
+        "input[value='Save and Continue']"
+      ]
+    },
+    "save_draft": {
+      "type": "button",
+      "selectors": [
+        "#save-announce",
+        "button:has-text('Save as Draft')"
+      ]
+    }
+  },
+  "content": {
+    "drm_yes": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[is_drm]'][value='true']",
+        "#data-is-drm-true",
+        "input[type='radio'][name*='drm' i][value='true']"
+      ],
+      "question_text": "Digital Rights Management|\\bDRM\\b",
+      "answer": "Yes"
+    },
+    "drm_no": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[is_drm]'][value='false']",
+        "#data-is-drm-false",
+        "input[type='radio'][name*='drm' i][value='false']"
+      ],
+      "question_text": "Digital Rights Management|\\bDRM\\b",
+      "answer": "No"
+    },
+    "manuscript_input": {
+      "type": "file",
+      "selectors": [
+        "#data-assets-interior-file-upload-AjaxInput",
+        "input[type='file'][name*='interior']",
+        "input[type='file'][id*='interior']"
+      ]
+    },
+    "manuscript_success_text": [
+      "uploaded successfully",
+      "Manuscript .* uploaded"
+    ],
+    "manuscript_processing_text": [
+      "Processing your file",
+      "Uploading",
+      "Converting"
+    ],
+    "cover_upload_option": {
+      "type": "radio",
+      "selectors": [
+        "#data-cover-choice-accordion [data-a-accordion-row-name='UPLOAD'] a",
+        "a:has-text('Upload a cover you already have')",
+        "text=/Upload a cover you already have/i"
+      ]
+    },
+    "cover_input": {
+      "type": "file",
+      "selectors": [
+        "#data-assets-cover-file-upload-AjaxInput",
+        "input[type='file'][name*='cover']",
+        "input[type='file'][id*='cover']"
+      ]
+    },
+    "cover_success_text": [
+      "Cover uploaded successfully",
+      "cover .* uploaded"
+    ],
+    "error_selectors": [
+      ".a-alert-error:visible",
+      ".a-form-error:visible",
+      "[role='alert']:visible"
+    ],
+    "ai_question_yes": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[generative_ai][is_used]'][value='true']",
+        "#generative-ai-questionnaire-yes",
+        "input[type='radio'][name*='generative' i][value='true']",
+        "input[type='radio'][name*='_ai' i][value='true']"
+      ],
+      "question_text": "AI tools|Artificial Intelligence|AI-generated",
+      "answer": "Yes"
+    },
+    "ai_question_no": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[generative_ai][is_used]'][value='false']",
+        "#generative-ai-questionnaire-no",
+        "input[type='radio'][name*='generative' i][value='false']",
+        "input[type='radio'][name*='_ai' i][value='false']"
+      ],
+      "question_text": "AI tools|Artificial Intelligence|AI-generated",
+      "answer": "No"
+    },
+    "launch_previewer": {
+      "type": "button",
+      "selectors": [
+        "#print-preview-noconfirm-announce",
+        "button:has-text('Launch Previewer')",
+        "a:has-text('Launch Previewer')"
+      ]
+    },
+    "save_continue": {
+      "type": "button",
+      "selectors": [
+        "#save-and-continue-announce",
+        "button:has-text('Save and Continue')"
+      ]
+    },
+    "answers_confirmation": {
+      "type": "checkbox",
+      "question_text": "confirm that my answers are accurate|answers are accurate",
+      "selectors": [
+        "input[type='checkbox'][name*='confirm' i]",
+        "input[type='checkbox'][id*='confirm' i]"
+      ]
+    }
+  },
+  "pricing": {
+    "kdp_select": {
+      "type": "checkbox",
+      "selectors": [
+        "#data-is-select",
+        "input[name='data[is_select]']"
+      ],
+      "label": "Enroll my book in KDP Select"
+    },
+    "territory_worldwide": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[territory_rights][is_worldwide]'][value='true']",
+        "#data-territory-worldwide",
+        "input[type='radio'][name*='territor' i][value='true']"
+      ],
+      "question_text": "Territor",
+      "answer": "All territories"
+    },
+    "territory_individual": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[territory_rights][is_worldwide]'][value='false']",
+        "#data-territory-individual",
+        "input[type='radio'][name*='territor' i][value='false']"
+      ],
+      "question_text": "Territor",
+      "answer": "Individual territories"
+    },
+    "royalty_35": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[digital][royalty_rate]'][value='35_PERCENT']",
+        "#data-digital-royalty-rate-35_PERCENT"
+      ],
+      "label": "35%"
+    },
+    "royalty_70": {
+      "type": "radio",
+      "selectors": [
+        "input[name='data[digital][royalty_rate]'][value='70_PERCENT']",
+        "#data-digital-royalty-rate-70_PERCENT"
+      ],
+      "label": "70%"
+    },
+    "price_us": {
+      "type": "text",
+      "selectors": [
+        "#data-digital-us-price-input input",
+        "input[name='data[digital][channels][amazon][US][price_vat_exclusive]']",
+        "input[id*='us-price']"
+      ],
+      "label": "Amazon.com.*price|List Price"
+    },
+    "publish": {
+      "type": "button",
+      "selectors": [
+        "#save-and-publish-announce",
+        "button:has-text('Publish Your Kindle eBook')",
+        "input[value*='Publish']"
+      ]
+    },
+    "confirmation_text": [
+      "Congratulations",
+      "is being published",
+      "submitted for publishing",
+      "Your eBook is being reviewed",
+      "In review"
+    ],
+    "save_draft": {
+      "type": "button",
+      "selectors": [
+        "#save-announce",
+        "button:has-text('Save as Draft')"
+      ]
+    }
+  }
+}

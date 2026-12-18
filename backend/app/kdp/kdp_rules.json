@@ -1,0 +1,42 @@
+{
+  "_comment": "KDP limits used by the compliance checker. Each value cites the official KDP help page it came from and the date it was checked. Amazon changes these: re-verify before relying on them, and override in Settings if they differ from what your KDP account shows.",
+  "verified_on": "2026-12-15",
+  "weekly_title_limits": {
+    "ebook": {"create": 2, "submit": 2},
+    "reset": "Sunday 00:00 UTC",
+    "notes": "Creation and submission limits are separate and apply per format (eBook, paperback, hardcover). Updates to already-submitted titles do not count toward the submission limit.",
+    "source": "https://kdp.amazon.com/en_US/help/topic/G202172740"
+  },
+  "manuscript": {
+    "max_bytes": 681574400,
+    "max_pages": 8000,
+    "accepted_formats": ["EPUB", "DOCX", "DOC", "KPF", "PDF", "HTML", "MOBI"],
+    "notes": "KDP converts files up to 650 MB; larger files take longer and may fail.",
+    "source": "https://kdp.amazon.com/en_US/help/topic/G200634390"
+  },
+  "cover": {
+    "recommended_px": [1600, 2560],
+    "min_px": [625, 1000],
+    "max_px_side": 10000,
+    "ideal_ratio": 1.6,
+    "max_bytes": 52428800,
+    "formats": ["JPEG", "TIFF"],
+    "source": "https://kdp.amazon.com/en_US/help/topic/G200645690"
+  },
+  "pricing_usd": {
+    "royalty_70": {"min": 2.99, "max": 12.99, "effective": "2026-07-07", "previous_max": 9.99,
+                   "notes": "70% is only for in-copyright works; public-domain works are limited to 35%. Delivery costs are deducted."},
+    "royalty_35": {"max": 200.0, "min_by_file_size_mb": [[3, 0.99], [10, 1.99], [null, 2.99]]},
+    "delivery_cost_per_mb": 0.15,
+    "source": "https://kdp.amazon.com/en_US/help/topic/G200634560",
+    "royalty_source": "https://kdp.amazon.com/en_US/help/topic/G200644210"
+  },
+  "metadata": {
+    "title_subtitle_max_chars": 200,
+    "description_max_chars": 4000,
+    "keywords_max": 7,
+    "keyword_max_chars": 50,
+    "categories_max": 3,
+    "source": "https://kdp.amazon.com/en_US/help/topic/G201097560"
+  }
+}

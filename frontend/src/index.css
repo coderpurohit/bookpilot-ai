@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 42 45% 97%;
+    --foreground: 28 25% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 28 25% 13%;
+    --primary: 160 80% 30%;
+    --primary-foreground: 42 45% 98%;
+    --secondary: 38 35% 92%;
+    --secondary-foreground: 28 25% 15%;
+    --muted: 38 30% 93%;
+    --muted-foreground: 28 12% 40%;
+    --accent: 152 45% 92%;
+    --accent-foreground: 160 80% 22%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 36 25% 85%;
+    --input: 36 25% 82%;
+    --ring: 160 80% 30%;
+    --radius: 0.85rem;
+  }
+  * { @apply border-border; }
+  html { color-scheme: light; }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1, h2, h3, .font-display { @apply font-serif tracking-tight; font-optical-sizing: auto; }
+  ::selection { background: rgba(16, 185, 129, 0.22); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: hsl(36 20% 78%); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+}
+
+@layer components {
+  .glass { @apply bg-paper/75 backdrop-blur-xl border border-[#e8dfcc] shadow-[0_1px_0_rgba(255,255,255,0.9)_inset,0_14px_40px_-22px_rgba(80,60,30,0.35)]; }
+  .hairline { @apply border-white/[0.06]; }
+  .text-gradient { @apply bg-clip-text text-transparent bg-gradient-to-br from-emerald-200 via-emerald-400 to-teal-300; }
+  .breeze-card {
+    @apply relative overflow-hidden border border-white/[0.07] backdrop-blur-xl;
+    background: linear-gradient(150deg, rgba(255,255,255,0.92), rgba(253,250,243,0.85) 55%, rgba(236,247,240,0.8));
+    border-color: #e8dfcc;
+    box-shadow: 0 1px 0 rgba(255,255,255,1) inset, 0 20px 50px -28px rgba(80,60,30,0.35);
+  }
+  .glass { transition: border-color .4s, transform .4s; }
+  .lift { transition: transform .5s cubic-bezier(.22,1,.36,1), box-shadow .5s, border-color .5s; }
+  .lift:hover { transform: translateY(-4px); border-color: rgba(15,138,99,0.3); box-shadow: 0 24px 50px -26px rgba(15,110,80,0.35); }
+  .text-breeze { @apply bg-clip-text text-transparent; background-image: linear-gradient(100deg,#065f46 0%,#0f8a63 25%,#b8892c 50%,#0f8a63 75%,#065f46 100%); background-size: 220% 100%; animation: shine 9s ease-in-out infinite; }
+  .kbd { @apply rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground; }
+}
+
+/* Manuscript editor typography (mirrors the EPUB stylesheet) */
+.manuscript { font-family: "Fraunces Variable", Georgia, serif; font-size: 1.06rem; line-height: 1.75; color: hsl(28 25% 15%); }
+.manuscript:focus { outline: none; }
+.manuscript p { margin: 0; text-indent: 1.4em; }
+.manuscript h2 + p, .manuscript figure + p, .manuscript table + p, .manuscript p:first-child { text-indent: 0; }
+.manuscript h2 { font-size: 1.3rem; font-weight: 600; margin: 1.6em 0 0.6em; }
+.manuscript h3 { font-size: 1.12rem; font-weight: 600; margin: 1.3em 0 0.5em; }
+.manuscript blockquote { margin: 1em 1.5em; font-style: italic; color: hsl(28 15% 35%); }
+.manuscript figure { margin: 1.4em 0; text-align: center; }
+.manuscript img { max-width: 100%; border-radius: 6px; display: inline-block; }
+.manuscript table { border-collapse: collapse; margin: 1.2em auto; font-family: "Inter Variable", sans-serif; font-size: 0.85rem; }
+.manuscript th, .manuscript td { border: 1px solid hsl(36 20% 80%); padding: 0.35em 0.7em; text-align: left; }
+.manuscript th { background: hsl(38 35% 93%); }
+.manuscript ul, .manuscript ol { margin: 0.6em 0 0.6em 1.6em; list-style: revert; }
+.manuscript .block-active { box-shadow: -3px 0 0 0 hsl(158 64% 46%); }
+
+/* ---------------------------------------------------------------- the breeze */
+.aurora { position: absolute; border-radius: 9999px; filter: blur(90px); opacity: .9; will-change: transform; }
+.aurora-a { width: 60vw; height: 50vh; left: -10vw; top: -15vh; background: radial-gradient(closest-side, rgba(167,230,200,.45), transparent); animation: drift-a 38s ease-in-out infinite alternate; }
+.aurora-b { width: 55vw; height: 55vh; right: -15vw; top: 10vh; background: radial-gradient(closest-side, rgba(250,214,170,.40), transparent); animation: drift-b 46s ease-in-out infinite alternate; }
+.aurora-c { width: 50vw; height: 40vh; left: 20vw; bottom: -18vh; background: radial-gradient(closest-side, rgba(190,220,240,.40), transparent); animation: drift-c 52s ease-in-out infinite alternate; }
+@keyframes drift-a { to { transform: translate(18vw, 10vh) scale(1.15); } }
+@keyframes drift-b { to { transform: translate(-14vw, 14vh) scale(.9); } }
+@keyframes drift-c { to { transform: translate(-10vw, -12vh) scale(1.2); } }
+.breeze-lines { position: absolute; inset: 0; opacity: .35;
+  background-image: repeating-linear-gradient(100deg, transparent 0 120px, rgba(120,100,60,.035) 120px 121px, transparent 121px 260px);
+  animation: wind 30s linear infinite; }
+@keyframes wind { to { background-position: 520px 0; } }
+.leaf-track { position: absolute; left: -4vw; animation-name: leaf-across; animation-timing-function: linear; animation-iteration-count: infinite; }
+.leaf-sway { display: block; animation: leaf-sway ease-in-out infinite alternate; }
+@keyframes leaf-across { 0% { transform: translate(0, 0); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translate(110vw, 14vh); opacity: 0; } }
+@keyframes leaf-sway { 0% { transform: translateY(-14px) rotate(-25deg); } 100% { transform: translateY(16px) rotate(35deg); } }
+.sway { animation: sway 7s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes sway { 0%,100% { transform: rotate(-0.9deg) translateY(0); } 50% { transform: rotate(0.9deg) translateY(-4px); } }
+.float-slow { animation: float 8s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-14px) rotate(-1.5deg); } }
+@keyframes shine { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+.sheet-fly { opacity: 0; animation: sheet-fly 8.8s cubic-bezier(.33,.0,.3,1) infinite; }
+@keyframes sheet-fly {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: .95; }
+  45% { transform: translate(150px, -40px) rotate(18deg) skewY(-4deg); }
+  75% { opacity: .6; }
+  100% { transform: translate(320px, -120px) rotate(52deg) skewY(6deg); opacity: 0; } }
+.painted-clouds { background-repeat: repeat-x; background-size: 200vw 100%; animation: clouds 140s linear infinite; will-change: background-position; }
+@keyframes clouds { from { background-position: 0 0; } to { background-position: -200vw 0; } }
+.painting-drift { animation: painting-drift 90s ease-in-out infinite alternate; will-change: transform; }
+@keyframes painting-drift { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.06) translate(-1.5%, -1%); } }
+@media (prefers-reduced-motion: reduce) {
+  .painting-drift { animation: none !important; }
+  .painted-clouds { animation: none !important; }
+  .aurora, .breeze-lines, .sway, .float-slow, .text-breeze, .sheet-fly { animation: none !important; }
+  .motion-safe-only { display: none; }
+}

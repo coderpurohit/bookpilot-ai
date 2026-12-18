@@ -1,0 +1,57 @@
+# Runtime data: manuscripts, builds, database, KDP browser profile (contains your session cookies!)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Downloaded tools (fetched by scripts/setup.ps1)
+tools/epubcheck/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Local config
+.env
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local env files (keep the template)
+.env.*
+!.env.example
+
+# KDP browser profiles / session cookies / screenshots, wherever they end up
+kdp_browser_profile/
+*kdp*profile*/
+*.cookies.json
+kdp_screenshots/
+screenshots/
+
+# Logs
+logs/
+*.log
+
+# Build output / tool downloads
+dist/
+build/
+tools/
+*.tsbuildinfo
+backend/tests/corpus/out/
+
+# Vercel
+.vercel/
+
+# Transfer leftovers (zips copied over from the laptop)
+New folder/
+*.zip

@@ -1,0 +1,17 @@
+<#
+  BookPilot AI - development mode on Windows (UI hot reload).
+
+      powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
+
+  Opens the API in a second PowerShell window (port 8000) and runs the Vite dev server
+  here (http://localhost:5173, proxies /api and /ws to the API).
+#>
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+$Backend = Join-Path $Root "backend"
+$VenvPy = Join-Path $Backend ".venv\Scripts\python.exe"
+if (-not (Test-Path $VenvPy)) { Write-Host "Run scripts\setup.ps1 first." -ForegroundColor Red; exit 1 }
+
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Backend'; & '$VenvPy' run.py"
+Push-Location (Join-Path $Root "frontend")
+try { npm run dev } finally { Pop-Location }
