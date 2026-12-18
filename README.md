@@ -2,6 +2,8 @@
 
 **Your PDF. Your Book. Published.**
 
+**Live site:** https://bookpilot-ai-mu.vercel.app (the web interface only; the backend, OCR, EPUBCheck, KDP browser and AI model run locally on your own PC, see [docs/DEPLOY.md](docs/DEPLOY.md)).
+
 BookPilot AI has two modes:
 
 - **Write a book from my PDF.** The PDF is source material (notes, research, an article, a draft).
