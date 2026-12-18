@@ -43,6 +43,12 @@ comma-separated list and no trailing slash:
 BOOKPILOT_CORS_ORIGINS=https://your-app.vercel.app,http://localhost:5173,http://127.0.0.1:5173
 ```
 
+BookPilot also refuses any host name it does not know, so a tunnel's name must be allowed too:
+
+```
+BOOKPILOT_ALLOWED_HOSTS=something-random.trycloudflare.com
+```
+
 Restart the backend after you change `.env`.
 
 ## 2. Cloudflare Tunnel (public HTTPS for the backend)

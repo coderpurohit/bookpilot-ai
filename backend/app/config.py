@@ -62,6 +62,14 @@ class Settings(BaseSettings):
     #   BOOKPILOT_CORS_ORIGINS=https://bookpilot.vercel.app,http://localhost:5173
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Host names besides 127.0.0.1/localhost under which this server may be opened (comma-separated),
+    # e.g. your own tunnel's name. Requests for any other name are refused. See app/security.py.
+    allowed_hosts: str = ""
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
     @property
     def cors_origin_list(self) -> list[str]:
         raw = (self.cors_origins or "").strip()
