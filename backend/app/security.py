@@ -7,12 +7,15 @@ or listen to the live updates (CORS does not apply to WebSockets).
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Pages of a built EPUB, which the Quality tab shows in a frame (with a login: below /t/<media token>).
+EPUB_PAGE = re.compile(r"^(/t/[^/]+)?/api/projects/[^/]+/builds/[^/]+/file/")
 
 
 def _hostname(netloc: str) -> str:
@@ -55,9 +58,15 @@ class LocalOnlyMiddleware:
         if reason:
             return await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
 
+        # No other site may show BookPilot in a frame. Only EPUB pages may be framed, by the configured
+        # website. X-Frame-Options cannot name a site, so those pages use frame-ancestors instead.
+        framing = (b"x-frame-options", b"SAMEORIGIN")
+        if scope["type"] == "http" and self.origins and EPUB_PAGE.match(scope["path"]):
+            framing = (b"content-security-policy",
+                       ("frame-ancestors 'self' " + " ".join(sorted(self.origins))).encode("latin-1"))
+
         async def with_headers(message):
-            if message["type"] == "http.response.start":  # no other site may show BookPilot in a frame
-                message["headers"] = [*message.get("headers", []), (b"x-frame-options", b"SAMEORIGIN"),
-                                      (b"x-content-type-options", b"nosniff")]
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []), framing, (b"x-content-type-options", b"nosniff")]
             await send(message)
         await self.app(scope, receive, with_headers if scope["type"] == "http" else send)
