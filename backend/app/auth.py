@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import threading
@@ -37,18 +38,54 @@ def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode("utf-8")).digest()
 
 
+def _file():
+    return get_settings().data_dir / "sessions.json"
+
+
+def _key() -> str:
+    """Ties the saved sessions to the password without storing the password."""
+    return hashlib.pbkdf2_hmac("sha256", get_settings().password.encode("utf-8"), b"bookpilot-sessions", 200_000).hex()
+
+
 class Sessions:
-    """Sessions live in memory: a restart signs everyone out. Only hashes of the tokens are kept."""
+    """Only hashes of the tokens are kept, also in the file that lets sessions survive a restart.
+    A different password ends all sessions."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._by_token: dict[bytes, tuple[float, bytes]] = {}   # token -> (expires, media)
         self._by_media: dict[bytes, float] = {}
         self._failures: list[tuple[float, str]] = []
+        self._loaded = False
+
+    def _load(self) -> None:
+        """Call with the lock held."""
+        if self._loaded:
+            return
+        self._loaded = True
+        try:
+            saved = json.loads(_file().read_text("utf-8"))
+            if not hmac.compare_digest(saved["key"], _key()):
+                return
+            for t, expires, media in saved["sessions"]:
+                self._by_token[bytes.fromhex(t)] = (expires, bytes.fromhex(media))
+                self._by_media[bytes.fromhex(media)] = expires
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # none saved yet, or unreadable: everyone signs in again
+
+    def _save(self) -> None:
+        data = {"key": _key(), "sessions": [[t.hex(), e, m.hex()] for t, (e, m) in self._by_token.items()]}
+        try:
+            tmp = _file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), "utf-8")
+            tmp.replace(_file())
+        except OSError:
+            pass  # the sessions still work until the next restart
 
     def create(self) -> dict:
         token, media = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with self._lock:
+            self._load()
             now = time.time()
             for t in [t for t, (exp, _) in self._by_token.items() if exp < now]:
                 self._drop(t)
@@ -57,6 +94,7 @@ class Sessions:
             expires = now + SESSION_HOURS * 3600
             self._by_token[_digest(token)] = (expires, _digest(media))
             self._by_media[_digest(media)] = expires
+            self._save()
         return {"token": token, "media": media, "expires_in": SESSION_HOURS * 3600}
 
     def _drop(self, t: bytes) -> None:
@@ -65,15 +103,19 @@ class Sessions:
 
     def valid(self, token: str) -> bool:
         with self._lock:
+            self._load()
             return self._by_token.get(_digest(token), (0, b""))[0] > time.time()
 
     def valid_media(self, media: str) -> bool:
         with self._lock:
+            self._load()
             return self._by_media.get(_digest(media), 0) > time.time()
 
     def end(self, token: str) -> None:
         with self._lock:
+            self._load()
             self._drop(_digest(token))
+            self._save()
 
     def login(self, password: str, visitor: str) -> dict | None:
         """A new session; None for a wrong password. Raises 429 after too many wrong ones."""

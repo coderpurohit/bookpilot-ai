@@ -39,6 +39,10 @@ if (-not $Cloudflared) {
                      (Join-Path $Root "tools\cloudflared.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $Cloudflared) { Stop-WithMessage "cloudflared is missing. Install it: winget install Cloudflare.cloudflared" }
+$free = (Get-Item $Root).PSDrive.Free / 1GB
+if ($free -lt 3) {
+    Write-Host ("Only {0:N1} GB free on this drive. BookPilot stops working when it is full: please free some space." -f $free) -ForegroundColor Yellow
+}
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
     Stop-WithMessage "Port $Port is in use: BookPilot is probably already live in another window. Close that window first."
 }
@@ -66,7 +70,9 @@ if (Get-Command "ollama" -ErrorAction SilentlyContinue) {
 $script:server = $null; $script:tunnel = $null; $script:Url = $null
 
 function Stop-Tree($Process) {
-    if ($Process -and -not $Process.HasExited) { & taskkill.exe /PID $Process.Id /T /F *> $null }
+    # Not taskkill: after Ctrl+C PowerShell no longer runs other programs. Python's venv launcher takes the
+    # real Python process with it.
+    if ($Process -and -not $Process.HasExited) { try { $Process.Kill(); [void]$Process.WaitForExit(5000) } catch { } }
 }
 
 function Start-Backend {

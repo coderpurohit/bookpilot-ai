@@ -13,6 +13,7 @@ def client(db_ready, monkeypatch):
     from app.main import app
 
     monkeypatch.setattr(get_settings(), "password", PW)
+    auth._file().unlink(missing_ok=True)
     monkeypatch.setattr(auth, "sessions", auth.Sessions())
     return TestClient(app, base_url="http://127.0.0.1:8000")
 
@@ -62,6 +63,21 @@ def test_sessions_expire(client, monkeypatch):
     s = sign_in(client)
     later = auth.time.time() + auth.SESSION_HOURS * 3600 + 1
     monkeypatch.setattr(auth.time, "time", lambda: later)
+    assert client.get("/api/projects", headers={"Authorization": f"Bearer {s['token']}"}).status_code == 401
+
+
+def test_sessions_survive_a_restart_but_not_a_new_password(client, monkeypatch):
+    from app import auth
+    from app.config import get_settings
+
+    s = sign_in(client)
+    saved = auth._file().read_text()
+    assert s["token"] not in saved and s["media"] not in saved and PW not in saved
+    monkeypatch.setattr(auth, "sessions", auth.Sessions())  # restarted
+    assert client.get("/api/projects", headers={"Authorization": f"Bearer {s['token']}"}).status_code == 200
+    assert client.get(f"/t/{s['media']}/api/projects").status_code == 200
+    monkeypatch.setattr(get_settings(), "password", "another long password")
+    monkeypatch.setattr(auth, "sessions", auth.Sessions())
     assert client.get("/api/projects", headers={"Authorization": f"Bearer {s['token']}"}).status_code == 401
 
 

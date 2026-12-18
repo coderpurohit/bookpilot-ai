@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { BookOpenText, FileText, Lightbulb, PenLine, ShieldCheck, Sparkles, Upload, X } from "lucide-react";
 import { api, uploadWithProgress, type ProjectSummary } from "@/lib/api";
 import { formatBytes } from "@/lib/utils";
-import { useBackend } from "@/lib/backend";
+import { IS_LOCAL, useBackend } from "@/lib/backend";
 import { PageHeader, errorText, useToast } from "@/components/common";
 import { PdfPreview } from "@/components/PdfPreview";
 import { Button } from "@/components/ui/button";
@@ -200,7 +200,7 @@ export default function NewProject() {
                 <Field label="Anything the book must do? (optional)" hint="The model follows this in every chapter.">
                   <Textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. Keep it hopeful; end each chapter with one practical question." />
                 </Field>
-                <p className="text-xs text-muted-foreground">Writing runs on this computer with your local Ollama model — no paid API. {mode === "topic" ? "With no source material, the model writes from reflection and general knowledge and is told never to state statistics, studies, quotations or named experts — still check every claim before publishing. Best for ideas, reflection and self-help; for factual subjects, use a PDF of real material." : "The book is grounded in your PDF: facts, names and figures come only from it."} Amazon requires you to declare AI-generated text; BookPilot sets that answer to “Yes”.</p>
+                <p className="text-xs text-muted-foreground">Writing runs on {IS_LOCAL ? "this computer with your" : "the BookPilot PC with its"} local Ollama model — no paid API. {mode === "topic" ? "With no source material, the model writes from reflection and general knowledge and is told never to state statistics, studies, quotations or named experts — still check every claim before publishing. Best for ideas, reflection and self-help; for factual subjects, use a PDF of real material." : "The book is grounded in your PDF: facts, names and figures come only from it."} Amazon requires you to declare AI-generated text; BookPilot sets that answer to “Yes”.</p>
               </CardContent>
             </Card>
           )}
@@ -237,7 +237,7 @@ export default function NewProject() {
             </CardContent>
           </Card>
           <div className="flex items-start gap-2 text-xs text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-300" /> Files stay on this computer. The original PDF is stored read-only and never modified.
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-300" /> {IS_LOCAL ? "Files stay on this computer." : "Files go only to the PC that runs BookPilot. Everyone with the password can see the books there."} The original PDF is stored read-only and never modified.
           </div>
         </div>
         <div>{mode === "topic" ? (

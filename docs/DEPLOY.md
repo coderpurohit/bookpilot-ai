@@ -50,7 +50,10 @@ Good to know:
   this PC's AI. If someone starts the KDP steps, the KDP browser window opens **on this PC**. Nobody can
   publish with your account unless you sign in to KDP in that window, so don't, unless you are the one using it.
 - Cloudflare limits uploads through the tunnel to about 100 MB. Larger PDFs work locally.
-- Sessions end after 12 hours, on sign-out, and whenever the script restarts.
+- Sessions end after 12 hours, on sign-out, and when you change the password.
+- The script watches BookPilot and the tunnel and restarts them if they stop. A new tunnel means a new address, so
+  visitors must reload the page after about a minute. It also keeps the PC awake, but it cannot survive a
+  shutdown, a Windows restart or a closed laptop lid.
 
 The rest of this guide explains the parts and how to set them up by hand.
 

@@ -23,8 +23,8 @@ export function AppShell() {
         <div className="container flex h-16 items-center justify-between">
           <Logo />
           <nav className="flex items-center gap-1">
-            <NavLink to="/dashboard" className={({ isActive }) => cn("flex items-center gap-2 rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground", isActive && "bg-white/[0.06] text-foreground ring-1 ring-white/10")}>
-              <LayoutDashboard className="size-4" /> Dashboard
+            <NavLink to="/dashboard" className={({ isActive }) => cn("flex items-center gap-2 rounded-full px-2 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground sm:px-4", isActive && "bg-white/[0.06] text-foreground ring-1 ring-white/10")}>
+              <LayoutDashboard className="size-4" /> <span className="sr-only sm:not-sr-only">Dashboard</span>
             </NavLink>
             <Button asChild size="sm" className="ml-2 rounded-full px-4">
               <NavLink to="/new">
@@ -32,13 +32,15 @@ export function AppShell() {
               </NavLink>
             </Button>
             {backend === "online" && isSignedIn() && (
-              <Button size="sm" variant="ghost" className="ml-1 rounded-full" onClick={() => void signOut()}><LogOut /> Sign out</Button>
+              <Button size="sm" variant="ghost" className="ml-1 rounded-full" onClick={() => void signOut()}><LogOut /> <span className="sr-only sm:not-sr-only">Sign out</span></Button>
             )}
           </nav>
         </div>
       </header>
       <BackendBanner />
-      <div className="flex-1"><ErrorBoundary resetKey={loc.pathname}>{backend === "login" && !landing ? <SignIn /> : <Outlet />}</ErrorBoundary></div>
+      <div className="flex-1"><ErrorBoundary resetKey={loc.pathname}>{landing || backend === "online" || backend === "offline" || IS_LOCAL && backend === "checking" ? <Outlet /> : backend === "login" ? <SignIn /> : (
+          <main className="container flex justify-center py-20 text-sm text-muted-foreground">Connecting to BookPilot…</main>
+        )}</ErrorBoundary></div>
       <BreezeFooter />
     </div>
   );
@@ -86,6 +88,7 @@ function BackendBanner() {
             <strong>This is the BookPilot interface only.</strong> Making and publishing books needs the BookPilot app running on the author's PC
             (it runs OCR, EPUBCheck, the local AI model and the Amazon KDP browser). To run it yourself, see the{" "}
             <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">GitHub README</a>.
+            If this worked a moment ago, wait a minute and reload the page.
           </p>
         )}
       </div>

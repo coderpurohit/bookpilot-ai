@@ -1,4 +1,5 @@
 import * as React from "react";
+import { IS_LOCAL } from "@/lib/backend";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, BadgeCheck, Camera, Download, ScanSearch, CheckCircle2, CircleDashed, ExternalLink, Eye, Globe2, Hand, KeyRound, Loader2, LogIn, MonitorX, Play, RefreshCw, Rocket, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { api, F, P, type ComplianceCheck, type KdpState, type ManualAction } from "@/lib/api";
@@ -247,7 +248,7 @@ function PrimaryAction({ k, busy, prepBlocking, onConnect, onStart, onFinal, onC
     return (
       <div className="space-y-3">
         <div className="flex items-center gap-3"><KeyRound className="size-8 text-emerald-300" /><div className="font-serif text-xl font-semibold">Publish to Amazon KDP</div></div>
-        <p className="text-sm text-muted-foreground">Opens a real Chromium window on this computer at kdp.amazon.com. You sign in yourself, including any one-time code, CAPTCHA or identity check. BookPilot never sees or stores your password. Each connection starts signed out, so you can use any Amazon account.</p>
+        <p className="text-sm text-muted-foreground">Opens a real Chromium window {IS_LOCAL ? "on this computer" : "on the PC that runs BookPilot (not on your device)"} at kdp.amazon.com. {IS_LOCAL ? "You sign in yourself" : "The person at that PC signs in"}, including any one-time code, CAPTCHA or identity check. BookPilot never sees or stores your password. Each connection starts signed out, so you can use any Amazon account.</p>
         <Button size="lg" onClick={onConnect} loading={busy === "connect"} className="w-full"><LogIn /> {s === "failed" ? "Reconnect to KDP" : "Connect my KDP account"}</Button>
       </div>
     );
@@ -257,7 +258,7 @@ function PrimaryAction({ k, busy, prepBlocking, onConnect, onStart, onFinal, onC
       <div className="flex items-start gap-3">
         <Loader2 className="mt-1 size-5 animate-spin text-amber-300" />
         <div>
-          <div className="font-serif text-xl font-semibold">Sign in to KDP in the browser window</div>
+          <div className="font-serif text-xl font-semibold">{IS_LOCAL ? "Sign in to KDP in the browser window" : "Waiting for the KDP sign-in on the BookPilot PC"}</div>
           <p className="mt-1 text-sm text-muted-foreground">Complete Amazon's sign-in, including OTP, CAPTCHA or identity checks. BookPilot detects the Bookshelf automatically and continues. The 120-minute timer keeps running.</p>
           <Button size="sm" variant="ghost" className="mt-2" onClick={onConnect} loading={busy === "connect"}>Window closed? Reopen it</Button>
         </div>
