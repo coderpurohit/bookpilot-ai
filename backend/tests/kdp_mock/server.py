@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import io
+import json
 import secrets
 import zipfile
 
@@ -38,6 +39,12 @@ def authed(request: Request) -> bool:
 def approve_login():
     STATE["login_approved"] = True
     return {"ok": True}
+
+
+@app.get("/test/details-fail-once")
+def details_fail_once():
+    STATE["details_fail_once"] = True
+    return JSONResponse({"ok": True})
 
 
 @app.get("/test/state")
@@ -147,6 +154,17 @@ async def details_post(doc: str, request: Request):
     missing = [k for k in ("title", "last", "description", "categories") if not (form.get(k) or "").strip()]
     if form.get("audienceQ1") != "no":
         missing.append("primary audience")
+    if STATE.pop("details_fail_once", None) and not missing:
+        # Like live KDP losing the description: the page comes back with every other answer kept,
+        # the description box empty and an inline error under it.
+        keep = {k: v for k, v in form.items() if k != "description"}
+        refill = ("<script>const KEEP = " + json.dumps(keep) + ";"
+                  "for (const [k, v] of Object.entries(KEEP)) { for (const el of document.getElementsByName(k)) {"
+                  " if (el.type === 'radio') el.checked = (el.value === v); else el.value = v; } }"
+                  "document.getElementById('chosen-cats').textContent = KEEP.categories || '';</script>")
+        body = DETAILS.replace('<textarea id="data-description"', '<div class="a-alert-inline-error" role="alert">'
+                               'Enter a description.</div><textarea id="data-description"') + refill
+        return page("Kindle eBook Details", body)
     if missing or form.get("pd") is None:
         return page("Kindle eBook Details", f'<div class="a-alert-error">Missing: {", ".join(missing) or "rights"}'
                                             f"</div>{DETAILS}")

@@ -1085,6 +1085,182 @@ class KdpAgent:
         idx = body.lower().find(title.lower())
         return body[max(0, idx - 50): idx + 200] if idx >= 0 else None
 
+    # -------- details page: why KDP did not accept it
+    def _wait_for_content_page(self, timeout_ms: int = 60000) -> bool:
+        try:
+            self.page.wait_for_url(re.compile(r"/content"), timeout=timeout_ms)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    # What a message is about, by its wording: (field key, label shown to the user).
+    _DETAIL_FIELDS = [
+        (r"categor", "categories", "Categories"),
+        (r"keyword", "keywords", "Keywords"),
+        (r"description", "description", "Description"),
+        (r"subtitle", "subtitle", "Subtitle"),
+        (r"\btitle\b", "title", "Book title"),
+        (r"author|last name|first name|contributor", "author", "Author"),
+        (r"public domain|copyright|publishing rights|rights", "rights", "Publishing rights"),
+        (r"sexually explicit|primary audience|adult", "adult_content", "Primary audience (sexually explicit content)"),
+        (r"reading age|age range", "reading_age", "Reading age"),
+        (r"\bai\b|artificial intelligence|generative", "ai", "AI-generated content"),
+        (r"language", "language", "Language"),
+        (r"series", "series", "Series"),
+        (r"edition", "edition", "Edition"),
+    ]
+
+    _DIAGNOSE_JS = """() => {
+        const vis = (el) => !!el && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden';
+        const txt = (el) => (el ? (el.innerText || el.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+        const out = [];
+        const add = (context, message) => {
+            message = (message || '').slice(0, 300); context = (context || '').slice(0, 200);
+            if (message && !out.some(o => o.message === message && o.context === context)) out.push({context, message});
+        };
+        const contextOf = (el) => {
+            const box = el.closest('fieldset, section, .a-section, .a-row, .a-box, li');
+            if (!box) return '';
+            const head = box.querySelector('legend, h1, h2, h3, h4, h5, label, .a-text-bold');
+            return txt(head) || txt(box).slice(0, 160);
+        };
+        // 1. Visible error messages (alert boxes, inline errors, red text, live regions).
+        const errSel = '.a-alert-error, .a-alert-inline-error, .a-form-error, .a-color-error, .error, ' +
+                       '[role=alert], .a-alert-warning .a-alert-content';
+        for (const el of document.querySelectorAll(errSel)) {
+            if (!vis(el)) continue;
+            const t = txt(el);
+            if (t && t.length < 600) add(contextOf(el), t);
+        }
+        // 2. Fields the page itself marks invalid.
+        for (const el of document.querySelectorAll('[aria-invalid=true]')) {
+            if (!vis(el)) continue;
+            const lab = (el.labels && el.labels[0]) ? txt(el.labels[0]) : (el.getAttribute('aria-label') || el.name || el.id);
+            add(lab || contextOf(el), 'marked as invalid on the page');
+        }
+        // 3. Required questions left unanswered: radio groups with nothing chosen.
+        const groups = {};
+        for (const r of document.querySelectorAll('input[type=radio]')) if (r.name) (groups[r.name] = groups[r.name] || []).push(r);
+        for (const [name, radios] of Object.entries(groups)) {
+            if (radios.some(r => r.checked)) continue;
+            const box = radios[0].closest('fieldset, section, .a-section, .a-box, li, div');
+            if (!box || !(vis(box) || radios.some(vis))) continue;
+            add(contextOf(radios[0]) || name, 'not answered');
+        }
+        return out;
+    }"""
+
+    def _diagnose_details(self) -> list[dict]:
+        """Why KDP stayed on the details page: its visible error messages, fields marked invalid,
+        unanswered questions and required fields left empty, each mapped to a field."""
+        try:
+            raw = self.page.evaluate(self._DIAGNOSE_JS) or []
+        except Exception as e:  # noqa: BLE001
+            log.info("details diagnosis failed: %s", e)
+            raw = [{"context": "", "message": m} for m in self._page_errors("details")]
+        sd = self.sel["details"]
+        try:  # required fields that are visibly empty, even when KDP shows no message for them
+            for key, label, spec in (("title", "Book title", sd["title"]), ("author", "Author", sd["author_last"])):
+                loc = self._locate(spec)
+                if loc is not None and loc.is_visible() and not (loc.input_value() or "").strip():
+                    raw.append({"context": label, "message": "empty"})
+            chosen = self.page.locator("#chosen-cats, [id*='selected-categories'], .selected-categories")
+            if self.page.locator("#categories-modal-button, button:has-text('Choose categories')").count() and \
+                    (not chosen.count() or not chosen.first.inner_text().strip()):
+                raw.append({"context": "Categories", "message": "no category chosen"})
+        except Exception:  # noqa: BLE001
+            pass
+        out: list[dict] = []
+        for r in raw:
+            msg = r.get("message") or ""
+            # The message's own wording decides first ("Missing: title, description" names two fields);
+            # the surrounding question/label only when the message names none.
+            hits = [(k, lab) for rx, k, lab in self._DETAIL_FIELDS if re.search(rx, msg, re.I)]
+            if not hits:
+                hits = [next(((k, lab) for rx, k, lab in self._DETAIL_FIELDS
+                              if re.search(rx, r.get("context") or "", re.I)),
+                             ("other", (r.get("context") or "KDP")[:80]))]
+            for key, label in hits:
+                if not any(o["field"] == key and o["message"] == msg for o in out):
+                    out.append({"field": key, "label": label, "message": msg})
+        # A field named by a real KDP message wins over our own "empty"/"not answered" guesses for it.
+        named = {o["field"] for o in out if o["message"] not in ("empty", "not answered", "no category chosen",
+                                                                 "marked as invalid on the page")}
+        out = [o for o in out if o["field"] not in named or o["message"] not in
+               ("empty", "not answered", "no category chosen", "marked as invalid on the page")]
+        return out
+
+    def _refill_flagged(self, pid: str, problems: list[dict]) -> list[str]:
+        """Re-fill, once, the flagged fields BookPilot has data for. Returns what it re-filled."""
+        d = self._data(pid)
+        meta, opts, sd = d["meta"], d["opts"], self.sel["details"]
+        flagged = {p["field"] for p in problems}
+        done: list[str] = []
+
+        def ok(r: dict) -> bool:
+            return r.get("status") == "verified"
+        try:
+            if "title" in flagged and meta.get("title") and ok(self._fill_text("title", sd["title"], meta["title"])):
+                done.append("title")
+            if "subtitle" in flagged and meta.get("subtitle") and ok(self._fill_text("subtitle", sd["subtitle"], meta["subtitle"])):
+                done.append("subtitle")
+            if "author" in flagged and (meta.get("author_last") or meta.get("author_first")):
+                r1 = self._fill_text("author_first", sd["author_first"], str(meta.get("author_first") or ""))
+                r2 = self._fill_text("author_last", sd["author_last"], str(meta.get("author_last") or ""))
+                if ok(r2) or ok(r1):
+                    done.append("author")
+            if "description" in flagged and meta.get("description") and \
+                    ok(self._set_richtext("description", sd["description"], meta["description"])):
+                done.append("description")
+            if "keywords" in flagged and meta.get("keywords"):
+                rs = [self._fill_text(f"keyword_{i + 1}", sd["keyword"], kw, {"i": i})
+                      for i, kw in enumerate(meta["keywords"][:7])]
+                if rs and all(ok(r) for r in rs):
+                    done.append("keywords")
+            if "rights" in flagged and ok(self._set_radio("rights", sd["rights_public_domain" if opts.get("rights") ==
+                                                                        "public_domain" else "rights_own"])):
+                done.append("publishing rights")
+            if "adult_content" in flagged and ok(self._set_radio(
+                    "adult_content", sd["adult_yes" if meta.get("adult_content") else "adult_no"])):
+                done.append("primary audience answer")
+        except Exception as e:  # noqa: BLE001
+            log.info("re-filling flagged details failed: %s", e)
+        return done
+
+    @staticmethod
+    def _details_errors_action(problems: list[dict], refilled: list[str], screenshot: str | None) -> dict:
+        lines: list[str] = []
+        if problems:
+            lines.append("KDP says:")
+            for p in problems:
+                msg = p["message"]
+                if msg == "not answered":
+                    msg = "this question has no answer yet. Choose one."
+                elif msg == "empty":
+                    msg = "this field is empty."
+                elif msg == "no category chosen":
+                    msg = "no category chosen yet."
+                lines.append(f"• {p['label']}: {msg}")
+        else:
+            lines.append("KDP stayed on the details page but showed no error BookPilot could read. Scroll through "
+                         "the page in the KDP window and look for text in red.")
+        if refilled:
+            lines.append("BookPilot already re-filled " + ", ".join(refilled) + " and tried again; KDP still did "
+                         "not accept the page.")
+        fields = {p["field"] for p in problems}
+        if "categories" in fields:
+            lines.append("Categories: click 'Choose categories' (or 'Edit categories') in the KDP window, pick 1 to 3 "
+                         "and click Save. KDP's category picker often needs you to do this yourself.")
+        if "ai" in fields:
+            lines.append("AI content: answer KDP's question about AI-generated content. For books written in "
+                         "BookPilot's Writer, choose 'Yes' and describe it as AI-generated text.")
+        lines.append("Fix these in the KDP window (BookPilot does not publish anything), then click Continue here.")
+        action = {"type": "details_errors", "title": "KDP did not accept the details page", "instructions": lines,
+                  "problems": problems, "can_retry": True}
+        if screenshot:
+            action["screenshot"] = screenshot
+        return action
+
     def _details_save(self, pid: str) -> None:
         self._require_auth(pid)
         if "/content" not in self.page.url:
@@ -1100,14 +1276,17 @@ class KdpAgent:
                 raise ManualStep({"type": "review_details", "title": "Click 'Save and Continue' yourself",
                                   "instructions": ["BookPilot could not find the 'Save and Continue' button. Click "
                                                    "it in the KDP window, then click Continue here."]})
-            try:
-                self.page.wait_for_url(re.compile(r"/content"), timeout=60000)
-            except Exception:  # noqa: BLE001
-                errors = self._page_errors("details")
-                raise ManualStep({"type": "details_errors", "title": "KDP did not accept the details page",
-                                  "instructions": (["KDP reported:"] + errors if errors else
-                                                   ["KDP did not move to the Content page."]) +
-                                  ["Fix these in the KDP window, then click Continue."]})
+            if not self._wait_for_content_page():
+                problems = self._diagnose_details()
+                fixed = self._refill_flagged(pid, problems) if problems else []
+                if fixed and self._click(self.sel["details"]["save_continue"]) and self._wait_for_content_page():
+                    activity.record(pid, "KDP rejected the details page; BookPilot re-filled "
+                                         + ", ".join(fixed) + " and KDP accepted it", stage="kdp_upload")
+                else:
+                    if fixed:
+                        problems = self._diagnose_details() or problems
+                    shot = self._snapshot(pid, "details_not_accepted")
+                    raise ManualStep(self._details_errors_action(problems, fixed, shot))
         doc = self._doc_id_from_url()
         if not doc:
             raise ManualStep({"type": "details_errors", "title": "Could not read the KDP draft ID",

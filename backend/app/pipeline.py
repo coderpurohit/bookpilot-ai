@@ -114,7 +114,7 @@ def job_structure(ctx: JobContext, params: dict) -> dict:
     if needs_metadata:
         # Prepare editable suggestions in the background (fills empty fields only; never approves).
         runner.submit(ctx.project_id, "generate_metadata", "Suggest book metadata",
-                      {"use_ai": params.get("use_ai", True), "overwrite": False})
+                      {"use_ai": params.get("use_ai", True), "overwrite": False, "background": True})
     return {"chapters": len(result["chapters"]), "method": info["method"], "ai_used": info["ai"].get("used", False)}
 
 
@@ -177,6 +177,11 @@ def job_metadata(ctx: JobContext, params: dict) -> dict:
         m = services.metadata(db, ctx.project_id)
         m.suggestions, m.suggestion_source = suggestion, source
         overwrite = params.get("overwrite", False)
+        if params.get("background") and m.approved:
+            # Suggestions made in the background (after analysis) never undo metadata the user approved
+            # in the meantime: they are kept as suggestions only.
+            ctx.progress(1, 1, "Done (your approved metadata was kept)", force=True)
+            return {"source": source, "kept_approved": True}
         for f in ("title", "subtitle", "description", "target_audience", "language"):
             if suggestion.get(f) and (overwrite or not getattr(m, f)):
                 setattr(m, f, suggestion[f])

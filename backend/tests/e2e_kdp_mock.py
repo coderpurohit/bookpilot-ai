@@ -48,7 +48,9 @@ def main() -> int:
     pdf = tmp / "sample.pdf"
     build(str(pdf))
     env = dict(os.environ, BOOKPILOT_DATA_DIR=str(tmp / "data"), BOOKPILOT_PORT="8011",
-               BOOKPILOT_KDP_BASE_URL=f"{MOCK}/en_US", BOOKPILOT_KDP_HEADLESS="true")
+               BOOKPILOT_KDP_BASE_URL=f"{MOCK}/en_US", BOOKPILOT_KDP_HEADLESS="true",
+               # rule-based metadata: the test must not depend on (or wait for) a local AI model
+               BOOKPILOT_OLLAMA_URL="http://127.0.0.1:9")
     # Use a specific Chromium if the Playwright-bundled one is unavailable (e.g. CI sandboxes).
     if os.environ.get("E2E_CHROMIUM"):
         env["BOOKPILOT_KDP_BROWSER_EXECUTABLE"] = os.environ["E2E_CHROMIUM"]
@@ -128,11 +130,12 @@ def kdp_flow(c: httpx.Client, pid: str) -> None:
     s = wait_until(lambda: (lambda d: d if d["state"] == "ready_for_upload" else None)(kdp(c, pid)), 30,
                    what="authenticated")
     step("sign-in detected automatically")
+    c.get(f"{MOCK}/test/details-fail-once")  # KDP loses the description once, with an inline error
     c.post(f"{API}/projects/{pid}/kdp/start")
     # Every details field (description typed with real keys, categories picked in KDP's picker) is
     # verified on the page, so BookPilot saves the details page itself: no stop.
     s = wait_until(lambda: (lambda d: d if (d.get("manual_action") or {}).get("type") == "preview" else None)(
-        kdp(c, pid)), 90, what="uploads + preview prompt")
+        kdp(c, pid)), 200, what="uploads + preview prompt")
     assert s["kdp_document_id"] and s["state"] == "awaiting_preview"
     st = c.get(f"{MOCK}/test/state").json()
     det = st["books"][s["kdp_document_id"]]["details"]
@@ -140,6 +143,10 @@ def kdp_flow(c: httpx.Client, pid: str) -> None:
     assert set(det["categories"].split(" | ")) == {"Literature & Fiction > Literary Fiction",
                                                    "Self-Help > Personal Transformation"}, det["categories"]
     assert not st["published"]
+    acts = " ".join(a.get("message", "") for a in c.get(f"{API}/projects/{pid}/activity").json())
+    assert "re-filled description" in acts, "the rejected details page was not diagnosed and re-filled"
+    step("KDP rejected the details page once ('Enter a description'): BookPilot read the error, re-filled the "
+         "description and KDP accepted it")
     step(f"details filled, verified and saved without stopping: description typed (KDP counter), "
          f"categories picked: {det['categories']}")
     uploads = st["uploads"]
