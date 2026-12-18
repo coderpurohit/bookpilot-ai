@@ -20,7 +20,10 @@ function set(next: BackendState) {
 
 async function check() {
   try {
-    const s = await api.get<{ required: boolean; signed_in: boolean }>("/api/auth/status");
+    const s = await api.get<{ required: boolean; signed_in: boolean }>("/api/auth/status").catch(async () => {
+      await api.get("/api/health"); // a BookPilot started before the login existed: running, no password
+      return { required: false, signed_in: true };
+    });
     if (!s.required) setSession(null); // e.g. a session kept from another BookPilot at this address
     set(s.signed_in ? "online" : "login");
   } catch (e) {
