@@ -2,7 +2,7 @@
 
 **Your PDF. Your Book. Published.**
 
-**Live site:** https://bookpilot-ai-mu.vercel.app (the web interface only; the backend, OCR, EPUBCheck, KDP browser and AI model run locally on your own PC, see [docs/DEPLOY.md](docs/DEPLOY.md)).
+**Live site:** https://bookpilot-ai-mu.vercel.app (password-protected). The website is the interface; the backend, OCR, EPUBCheck, KDP browser and AI model run on the author's PC, so it works while that PC is live: `scripts\go-live.ps1`, see [docs/DEPLOY.md](docs/DEPLOY.md). When the PC is off, the site says so.
 
 BookPilot AI has two modes:
 

@@ -2,17 +2,20 @@ import * as React from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { motion } from "framer-motion";
-import { BookOpenText, Check, Clock3, FileSearch, Gauge, LayoutDashboard, Palette, PenLine, Plus, Rocket, ScrollText, ShieldCheck, Wifi, WifiOff } from "lucide-react";
-import { api, P, type ProjectDetail, type Workflow } from "@/lib/api";
+import { BookOpenText, Check, Clock3, FileSearch, Gauge, LayoutDashboard, LogOut, Palette, PenLine, Plus, Rocket, ScrollText, ShieldCheck, Wifi, WifiOff } from "lucide-react";
+import { api, F, P, type ProjectDetail, type Workflow } from "@/lib/api";
 import { useDebounced, useLiveEvents, useNow, useResource, type LiveEvent } from "@/lib/hooks";
+import { IS_LOCAL, isSignedIn, REPO_URL, signIn, signOut, useBackend } from "@/lib/backend";
 import { cn, formatDuration } from "@/lib/utils";
-import { KdpBadge, Logo } from "./common";
+import { KdpBadge, Logo, errorText } from "./common";
+import { Input } from "./ui/primitives";
 import { BreezeBackground, BreezeFooter } from "./breeze";
 import { Button } from "./ui/button";
 
 export function AppShell() {
   const loc = useLocation();
   const landing = loc.pathname === "/";
+  const backend = useBackend();
   return (
     <div className="relative flex min-h-screen flex-col">
       <BreezeBackground />
@@ -28,11 +31,64 @@ export function AppShell() {
                 <Plus /> New book
               </NavLink>
             </Button>
+            {backend === "online" && isSignedIn() && (
+              <Button size="sm" variant="ghost" className="ml-1 rounded-full" onClick={() => void signOut()}><LogOut /> Sign out</Button>
+            )}
           </nav>
         </div>
       </header>
-      <div className="flex-1"><ErrorBoundary resetKey={loc.pathname}><Outlet /></ErrorBoundary></div>
+      <BackendBanner />
+      <div className="flex-1"><ErrorBoundary resetKey={loc.pathname}>{backend === "login" && !landing ? <SignIn /> : <Outlet />}</ErrorBoundary></div>
       <BreezeFooter />
+    </div>
+  );
+}
+
+function SignIn() {
+  const [password, setPassword] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(password);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="container flex justify-center py-20">
+      <form onSubmit={submit} className="glass w-full max-w-sm space-y-4 rounded-2xl border border-white/10 p-6">
+        <h1 className="font-serif text-2xl">Sign in to BookPilot</h1>
+        <p className="text-sm text-muted-foreground">This BookPilot runs on its owner's PC. Enter the password you were given.</p>
+        <Input type="password" aria-label="Password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+        <Button type="submit" className="w-full" loading={busy} disabled={!password}>Sign in</Button>
+      </form>
+    </main>
+  );
+}
+
+/** Says why nothing works when the page is open but no BookPilot backend answers. */
+function BackendBanner() {
+  if (useBackend() !== "offline") return null;
+  return (
+    <div role="status" className="relative z-30 border-b border-amber-400/30 bg-amber-500/15 backdrop-blur-md">
+      <div className="container flex items-start gap-3 py-3 text-sm text-amber-100">
+        <WifiOff className="mt-0.5 size-4 shrink-0" />
+        {IS_LOCAL ? (
+          <p>BookPilot isn't running on this PC. Start it with <code>scripts\start.ps1</code>; this page reconnects by itself.</p>
+        ) : (
+          <p>
+            <strong>This is the BookPilot interface only.</strong> Making and publishing books needs the BookPilot app running on the author's PC
+            (it runs OCR, EPUBCheck, the local AI model and the Amazon KDP browser). To run it yourself, see the{" "}
+            <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">GitHub README</a>.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -62,6 +118,7 @@ const TABS = [
 
 export function ProjectLayout() {
   const { pid = "" } = useParams();
+  const backend = useBackend();
   const project = useResource<ProjectDetail>(P(pid));
   const workflow = useResource<Workflow>(`${P(pid)}/workflow`);
   const [version, setVersion] = React.useState(0);
@@ -84,7 +141,7 @@ export function ProjectLayout() {
   if (project.error) {
     return (
       <div className="container py-24 text-center">
-        <h2 className="font-serif text-2xl">Project not found</h2>
+        <h2 className="font-serif text-2xl">{backend === "offline" ? "Not connected" : "Project not found"}</h2>
         <p className="mt-2 text-muted-foreground">{project.error}</p>
       </div>
     );
@@ -106,7 +163,7 @@ function ProjectHeader({ project, workflow, connected, onTimerStopped }: { proje
     <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-center gap-4">
         <div className="flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-navy-800 ring-1 ring-white/10">
-          {project?.cover_id ? <img src={`${P(project.id)}/covers/${project.cover_id}/image?thumb=1`} className="h-full w-full object-cover" alt="" /> : <BookOpenText className="size-5 text-muted-foreground" />}
+          {project?.cover_id ? <img src={`${F(project.id)}/covers/${project.cover_id}/image?thumb=1`} className="h-full w-full object-cover" alt="" /> : <BookOpenText className="size-5 text-muted-foreground" />}
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">

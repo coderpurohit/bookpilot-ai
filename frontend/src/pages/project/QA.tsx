@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
-import { api, P, type Build, type Issue, type Task, type Validation } from "@/lib/api";
+import { api, F, P, type Build, type Issue, type Task, type Validation } from "@/lib/api";
 import { useResource, withLiveProgress } from "@/lib/hooks";
 import { cn, formatDateTime } from "@/lib/utils";
 import { EmptyState, IssueRow, TaskProgress, errorText, useToast } from "@/components/common";
@@ -145,7 +145,7 @@ function EpubPreview({ pid, build }: { pid: string; build: Build }) {
       </CardHeader>
       <CardContent className="flex-1">
         <div className="mx-auto aspect-[3/4] max-h-[70vh] overflow-hidden rounded-xl bg-[#fbf8f1] shadow-2xl ring-1 ring-white/10">
-          {item && <iframe title="EPUB page" sandbox="allow-same-origin" src={`${P(pid)}/builds/${build.id}/file/${item.path}`} className="h-full w-full" />}
+          {item && <iframe title="EPUB page" sandbox="allow-same-origin" src={`${F(pid)}/builds/${build.id}/file/${item.path}`} className="h-full w-full" />}
         </div>
         <p className="mt-2 text-center text-xs text-muted-foreground">Rendered from the built EPUB file. Kindle devices apply their own fonts and margins — check KDP's previewer during publishing too.</p>
       </CardContent>

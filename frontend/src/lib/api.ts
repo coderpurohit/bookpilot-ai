@@ -10,20 +10,60 @@ export function apiUrl(path: string): string {
   return path.startsWith("/") ? `${API_BASE}${path}` : path;
 }
 
+/* Login session, only used when the backend asks for a password (see backend/app/auth.py). */
+export interface Session { token: string; media: string }
+const SESSION_KEY = "bookpilot.session";
+let session: Session | null = null;
+try {
+  session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+} catch {
+  /* unreadable: sign in again */
+}
+export const getSession = () => session;
+export function setSession(s: Session | null) {
+  session = s;
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+}
+/** Called when the backend wants a (new) login. */
+export const onSignInNeeded: { current: () => void } = { current: () => {} };
+
+/** Address for images, downloads, frames and WebSockets, which cannot send the login header. */
+export function fileUrl(path: string): string {
+  return apiUrl(session ? `/t/${session.media}${path}` : path);
+}
+
 /** WebSocket URL for a backend path such as "/ws". */
 export function wsUrl(path: string): string {
-  const base = API_BASE || `${location.protocol}//${location.host}`;
-  return base.replace(/^http/, "ws") + path;
+  const url = fileUrl(path);
+  return (url.startsWith("/") ? `${location.protocol}//${location.host}${url}` : url).replace(/^http/, "ws");
 }
 
 export class ApiError extends Error {
   status: number;
   detail: unknown;
+  /** No BookPilot backend answered (it is not running, or this is the website only). */
+  unreachable = false;
   constructor(status: number, detail: unknown) {
     super(typeof detail === "string" ? detail : (detail as { message?: string })?.message || `Request failed (${status})`);
     this.status = status;
     this.detail = detail;
   }
+}
+
+export const UNREACHABLE = "Can't reach the BookPilot backend. Making and publishing books needs the BookPilot app running on your PC.";
+
+function unreachable(status = 0): ApiError {
+  const e = new ApiError(status, UNREACHABLE);
+  e.unreachable = true;
+  return e;
+}
+
+/** The backend always answers /api with JSON or a file. An HTML page, or an error without JSON, comes
+ * from something else: a static host such as Vercel (its page for every path, 405 for a POST) or a proxy. */
+function notBackend(status: number, contentType: string): boolean {
+  if (contentType.includes("application/json")) return false;
+  return contentType.includes("text/html") || status >= 400;
 }
 
 async function request<T>(method: string, url: string, body?: unknown, isForm = false): Promise<T> {
@@ -35,7 +75,16 @@ async function request<T>(method: string, url: string, body?: unknown, isForm = 
       (init.headers as Record<string, string>)["Content-Type"] = "application/json";
     }
   }
-  const res = await fetch(apiUrl(url), init);
+  if (session) (init.headers as Record<string, string>).Authorization = `Bearer ${session.token}`;
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(url), init);
+  } catch {
+    throw unreachable();
+  }
+  const ct = res.headers.get("content-type") || "";
+  if (notBackend(res.status, ct)) throw unreachable(res.status);
+  if (res.status === 401) onSignInNeeded.current();
   if (!res.ok) {
     let detail: unknown = res.statusText;
     try {
@@ -45,7 +94,6 @@ async function request<T>(method: string, url: string, body?: unknown, isForm = 
     }
     throw new ApiError(res.status, detail);
   }
-  const ct = res.headers.get("content-type") || "";
   return (ct.includes("application/json") ? res.json() : res.blob()) as Promise<T>;
 }
 
@@ -61,8 +109,11 @@ export function uploadWithProgress<T>(url: string, form: FormData, onProgress: (
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", apiUrl(url));
+    if (session) xhr.setRequestHeader("Authorization", `Bearer ${session.token}`);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => {
+      if (notBackend(xhr.status, xhr.getResponseHeader("content-type") || "")) return reject(unreachable(xhr.status));
+      if (xhr.status === 401) onSignInNeeded.current();
       let data: unknown = xhr.responseText;
       try {
         data = JSON.parse(xhr.responseText);
@@ -72,12 +123,14 @@ export function uploadWithProgress<T>(url: string, form: FormData, onProgress: (
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
       else reject(new ApiError(xhr.status, (data as { detail?: unknown })?.detail ?? data));
     };
-    xhr.onerror = () => reject(new ApiError(0, "Network error — is the BookPilot backend running?"));
+    xhr.onerror = () => reject(unreachable());
     xhr.send(form);
   });
 }
 
 export const P = (pid: string) => apiUrl(`/api/projects/${pid}`);
+/** Like P, for addresses the browser loads by itself (img, a, iframe, PDF preview). */
+export const F = (pid: string) => fileUrl(`/api/projects/${pid}`);
 
 // ---------------------------------------------------------------- types
 export interface Timer {

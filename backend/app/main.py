@@ -13,6 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import activity
+from .auth import AuthMiddleware
+from .auth import router as auth_router
 from .config import REPO_ROOT, get_settings
 from .database import init_db
 from .events import bus
@@ -60,13 +62,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="BookPilot AI", version="1.0.0", lifespan=lifespan,
               description="Your PDF. Your Book. Published.")
+app.add_middleware(AuthMiddleware)  # inside CORS, so the website can read "please sign in"
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origin_list, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 # Added last, so it runs first.
 app.add_middleware(LocalOnlyMiddleware, allowed_origins=get_settings().cors_origin_list,
                    allowed_hosts=get_settings().allowed_host_list)
 
-for r in (projects.router, writer.router, manuscript.router, design.router, production.router, kdp.router, kdp.global_router,
+for r in (auth_router, projects.router, writer.router, manuscript.router, design.router, production.router, kdp.router, kdp.global_router,
           workflow.router, workflow.global_router, system.router, system.ws_router):
     app.include_router(r)
 

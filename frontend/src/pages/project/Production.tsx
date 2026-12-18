@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookDown, CheckCircle2, FileArchive, Hammer, ImageDown, Terminal } from "lucide-react";
-import { api, P, type Build, type Task } from "@/lib/api";
+import { api, F, P, type Build, type Task } from "@/lib/api";
 import { useResource, withLiveProgress } from "@/lib/hooks";
 import { formatBytes, formatDateTime } from "@/lib/utils";
 import { EmptyState, TaskProgress, errorText, useToast } from "@/components/common";
@@ -71,7 +71,7 @@ export default function Production() {
             <Card>
               <CardHeader><CardTitle className="text-base">Downloads</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <a href={`${P(pid)}/builds/${latest.id}/download`} className="flex items-center gap-3 rounded-xl border hairline bg-navy-950/40 p-4 hover:bg-white/[0.03]">
+                <a href={`${F(pid)}/builds/${latest.id}/download`} className="flex items-center gap-3 rounded-xl border hairline bg-navy-950/40 p-4 hover:bg-white/[0.03]">
                   <BookDown className="size-6 text-emerald-300" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{latest.filename}</div>
@@ -79,7 +79,7 @@ export default function Production() {
                   </div>
                 </a>
                 {latest.cover_id && (
-                  <a href={`${P(pid)}/builds/${latest.id}/cover`} className="flex items-center gap-3 rounded-xl border hairline bg-navy-950/40 p-4 hover:bg-white/[0.03]">
+                  <a href={`${F(pid)}/builds/${latest.id}/cover`} className="flex items-center gap-3 rounded-xl border hairline bg-navy-950/40 p-4 hover:bg-white/[0.03]">
                     <ImageDown className="size-6 text-emerald-300" />
                     <div>
                       <div className="font-medium">cover.jpg</div>
@@ -112,7 +112,7 @@ export default function Production() {
                   {b.is_current ? <Badge><CheckCircle2 className="size-3" /> matches current content</Badge> : <Badge variant="secondary">outdated</Badge>}
                   <div className="ml-auto flex gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setLogFor(b.id)}>Log</Button>
-                    <Button size="sm" variant="ghost" asChild><a href={`${P(pid)}/builds/${b.id}/download`}>Download</a></Button>
+                    <Button size="sm" variant="ghost" asChild><a href={`${F(pid)}/builds/${b.id}/download`}>Download</a></Button>
                   </div>
                 </div>
               ))}

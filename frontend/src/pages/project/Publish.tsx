@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, BadgeCheck, Camera, Download, ScanSearch, CheckCircle2, CircleDashed, ExternalLink, Eye, Globe2, Hand, KeyRound, Loader2, LogIn, MonitorX, Play, RefreshCw, Rocket, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
-import { api, P, type ComplianceCheck, type KdpState, type ManualAction } from "@/lib/api";
+import { api, F, P, type ComplianceCheck, type KdpState, type ManualAction } from "@/lib/api";
 import { useResource } from "@/lib/hooks";
 import { cn, formatDateTime, relativeTime } from "@/lib/utils";
 import { errorText, useToast } from "@/components/common";
@@ -319,8 +319,8 @@ function ManualPanel({ pid, action, busy, onDone, onApprovePreview, onRetry, onC
         </div>
       )}
       {action.screenshot && (
-        <a href={`${P(pid)}/kdp/evidence/${action.screenshot}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg ring-1 ring-white/10">
-          <img src={`${P(pid)}/kdp/evidence/${action.screenshot}`} alt="KDP screenshot" className="max-h-64 w-full object-cover object-top" />
+        <a href={`${F(pid)}/kdp/evidence/${action.screenshot}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg ring-1 ring-white/10">
+          <img src={`${F(pid)}/kdp/evidence/${action.screenshot}`} alt="KDP screenshot" className="max-h-64 w-full object-cover object-top" />
         </a>
       )}
       <div className="flex flex-wrap gap-2">
@@ -555,14 +555,14 @@ function EvidenceCard({ pid, k }: { pid: string; k: KdpState }) {
             </Button>
           )}
           <Button size="sm" variant="ghost" asChild>
-            <a href={`${P(pid)}/kdp/page-maps.zip`}><Download /> Download KDP page maps</a>
+            <a href={`${F(pid)}/kdp/page-maps.zip`}><Download /> Download KDP page maps</a>
           </Button>
         </div>
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {ev.slice(0, 18).map((e, i) => (
-          <a key={i} href={e.screenshot ? `${P(pid)}/kdp/evidence/${e.screenshot}` : undefined} target="_blank" rel="noreferrer" className="group overflow-hidden rounded-lg border hairline bg-navy-950/40">
-            {e.screenshot ? <img src={`${P(pid)}/kdp/evidence/${e.screenshot}`} alt="" className="h-28 w-full object-cover object-top opacity-80 group-hover:opacity-100" loading="lazy" /> : <div className="flex h-28 items-center justify-center p-2 text-[11px] text-muted-foreground">{e.text.slice(0, 120)}</div>}
+          <a key={i} href={e.screenshot ? `${F(pid)}/kdp/evidence/${e.screenshot}` : undefined} target="_blank" rel="noreferrer" className="group overflow-hidden rounded-lg border hairline bg-navy-950/40">
+            {e.screenshot ? <img src={`${F(pid)}/kdp/evidence/${e.screenshot}`} alt="" className="h-28 w-full object-cover object-top opacity-80 group-hover:opacity-100" loading="lazy" /> : <div className="flex h-28 items-center justify-center p-2 text-[11px] text-muted-foreground">{e.text.slice(0, 120)}</div>}
             <div className="px-2 py-1.5 text-[11px]">
               <div className="truncate">{e.kind.replace(/_/g, " ")}</div>
               <div className="text-muted-foreground">{formatDateTime(e.at)}</div>

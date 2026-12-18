@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Bold, Check, CheckCircle2, Eye, EyeOff, GitCompare, Heading2, History, Italic, ListTree, Merge, Pilcrow, RotateCcw, Save, Scissors, Sparkles, Trash2, Wand2 } from "lucide-react";
-import { api, P, type Chapter, type ChapterSummary, type Suggestion } from "@/lib/api";
+import { api, F, P, type Chapter, type ChapterSummary, type Suggestion } from "@/lib/api";
 import { useResource } from "@/lib/hooks";
 import { cn, relativeTime } from "@/lib/utils";
 import { EmptyState, errorText, useToast } from "@/components/common";
@@ -21,8 +21,9 @@ function detectionLabel(d: Chapter["detection"]): string {
   return d.reason ? `Detected by ${how}: ${d.reason}` : `Detected by ${how}`;
 }
 
-const toEditor = (html: string | null | undefined, pid: string) => (html ?? "").replace(/(<img[^>]*?src=")images\//g, `$1${P(pid)}/images/`);
-const fromEditor = (html: string, pid: string) => html.split(`${P(pid)}/images/`).join("images/");
+const toEditor = (html: string | null | undefined, pid: string) => (html ?? "").replace(/(<img[^>]*?src=")images\//g, `$1${F(pid)}/images/`);
+// Any session: the editor may have been filled before the last sign-in.
+const fromEditor = (html: string, pid: string) => html.replace(new RegExp(`[^"'\\s]*/api/projects/${pid}/images/`, "g"), "images/");
 
 export default function Studio() {
   const { pid, project, refresh, version } = useProject();

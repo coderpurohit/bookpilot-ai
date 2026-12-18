@@ -25,6 +25,35 @@ Browser ──► https://<your-app>.vercel.app   (static UI)
                                                               └─► Ollama, Tesseract, EPUBCheck, KDP browser
 ```
 
+## Go live in one step
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\go-live.ps1
+```
+
+This makes https://bookpilot-ai-mu.vercel.app work for anyone who has the password, for as long as the
+window stays open and the PC stays on. It:
+
+1. creates a random password the first time and keeps it in `.env` as `BOOKPILOT_LIVE_PASSWORD` (never in git);
+2. starts a second, separate BookPilot on port 8001 with its own data in `data\live`, so visitors never see
+   your own books or the KDP sign-in of your normal BookPilot;
+3. opens a Cloudflare quick tunnel to it and checks that the tunnel refuses calls without the password;
+4. redeploys the website with the tunnel's address, which is new every time.
+
+**To stop:** close the window or press Ctrl+C. The site then says that BookPilot isn't running.
+**To change the password:** edit the line in `.env` and start the script again.
+
+Good to know:
+
+- Needs `cloudflared` (`winget install Cloudflare.cloudflared`) and one `npx vercel login`.
+- Give the password only to people you trust. They share one BookPilot: they see each other's books and use
+  this PC's AI. If someone starts the KDP steps, the KDP browser window opens **on this PC**. Nobody can
+  publish with your account unless you sign in to KDP in that window, so don't, unless you are the one using it.
+- Cloudflare limits uploads through the tunnel to about 100 MB. Larger PDFs work locally.
+- Sessions end after 12 hours, on sign-out, and whenever the script restarts.
+
+The rest of this guide explains the parts and how to set them up by hand.
+
 > **Fully local use needs none of this.** Run `scripts\start.ps1` and open http://127.0.0.1:8000.
 > The backend serves the built UI itself.
 
@@ -73,11 +102,9 @@ For a URL that stays the same, use a named tunnel on a domain you own in Cloudfl
 `cloudflared tunnel route dns bookpilot api.yourdomain.com`, then
 `cloudflared tunnel run --url http://127.0.0.1:8000 bookpilot`.
 
-> **Security: read this before you start a tunnel.** BookPilot has no login of its own, and it can read your
-> manuscripts and start KDP actions on your account. The Vercel site is public and `VITE_API_URL` is built
-> into its JavaScript, so anyone who opens the site can find the tunnel URL and use your BookPilot: the URL
-> cannot be kept secret. `BOOKPILOT_CORS_ORIGINS` does not prevent this; it only restricts browsers.
-> Connect the site to your PC only with a login in front of the tunnel. Otherwise use BookPilot locally.
+> **Security.** The tunnel's address is built into the public website, so it is not a secret. Never open a
+> tunnel to a BookPilot without `BOOKPILOT_PASSWORD`: it can read your manuscripts and start KDP actions.
+> `go-live.ps1` sets the password and checks it. By hand, put `BOOKPILOT_PASSWORD=...` in `.env` first.
 
 Quick-tunnel URLs change on every start: each time, `VITE_API_URL` must be updated and the site redeployed.
 A named tunnel keeps its URL.

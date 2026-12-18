@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, FileText, Image, Languages, RefreshCw, ScanText, Table2, Type } from "lucide-react";
-import { api, P, type Analysis as AnalysisT, type Health, type Task } from "@/lib/api";
+import { api, F, P, type Analysis as AnalysisT, type Health, type Task } from "@/lib/api";
 import { useResource, withLiveProgress } from "@/lib/hooks";
 import { formatBytes } from "@/lib/utils";
 import { EmptyState, IssueRow, TaskProgress, errorText, useToast } from "@/components/common";
@@ -127,7 +127,7 @@ export default function Analysis() {
         )}
       </div>
       <div className="space-y-3">
-        <PdfPreview source={`${P(pid)}/pdf`} page={page} onPageChange={setPage} highlightPages={tags} />
+        <PdfPreview source={`${F(pid)}/pdf`} page={page} onPageChange={setPage} highlightPages={tags} />
         {a && a.ocr_pages.length > 0 && (
           <div className="flex flex-wrap gap-1.5 text-xs">
             <span className="text-muted-foreground"><AlertTriangle className="mr-1 inline size-3" />OCR pages:</span>

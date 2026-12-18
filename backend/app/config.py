@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     #   BOOKPILOT_CORS_ORIGINS=https://bookpilot.vercel.app,http://localhost:5173
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Password login (see app/auth.py). Empty = no login, for use on this PC only. scripts/go-live.ps1
+    # sets it for the copy that is reachable from the internet.
+    password: str = ""
+
     # Host names besides 127.0.0.1/localhost under which this server may be opened (comma-separated),
     # e.g. your own tunnel's name. Requests for any other name are refused. See app/security.py.
     allowed_hosts: str = ""

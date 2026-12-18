@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Check, CheckCircle2, Download, ImagePlus, Loader2, Plus, Sparkles, Wand2, X } from "lucide-react";
-import { api, P, type CoverAsset, type Metadata, type Task } from "@/lib/api";
+import { api, F, P, type CoverAsset, type Metadata, type Task } from "@/lib/api";
 import { useResource, withLiveProgress } from "@/lib/hooks";
 import { cn, formatBytes } from "@/lib/utils";
 import { IssueRow, TaskProgress, errorText, useToast } from "@/components/common";
@@ -393,15 +393,15 @@ function CoverStudio() {
           <div className="grid grid-cols-3 gap-3">
             {covers.data?.map((c) => (
               <div key={c.id} className={cn("group relative overflow-hidden rounded-lg ring-1", c.selected ? "ring-2 ring-emerald-400" : "ring-white/10")}>
-                <img src={`${P(pid)}/covers/${c.id}/image?thumb=1`} alt="" className="aspect-[1/1.6] w-full object-cover" />
+                <img src={`${F(pid)}/covers/${c.id}/image?thumb=1`} alt="" className="aspect-[1/1.6] w-full object-cover" />
                 <div className="absolute inset-x-0 bottom-0 space-y-1 bg-gradient-to-t from-black/90 to-transparent p-2 text-[10px]">
                   <div>{c.width}×{c.height} · {formatBytes(c.size_bytes)}</div>
                   {c.validation && !c.validation.ok && <div className="text-red-300">{c.validation.issues.filter((i) => i.severity === "error").map((i) => i.message).join("; ")}</div>}
                   {c.validation?.issues.filter((i) => i.severity === "warning").map((i, k) => <div key={k} className="text-amber-200">{i.message}</div>)}
                   <div className="flex gap-1">
                     {c.selected ? <Badge className="text-[10px]">Selected</Badge> : c.validation?.ok && <Button size="sm" variant="secondary" className="h-6 px-2 text-[10px]" onClick={() => select(c)}>Use this</Button>}
-                    <a href={`${P(pid)}/covers/${c.id}/image`} download className="ml-auto rounded bg-white/10 p-1 hover:bg-white/20" title="Download JPEG"><Download className="size-3" /></a>
-                    {c.has_svg && <a href={`${P(pid)}/covers/${c.id}/svg`} download className="rounded bg-white/10 px-1 hover:bg-white/20" title="Download SVG">SVG</a>}
+                    <a href={`${F(pid)}/covers/${c.id}/image`} download className="ml-auto rounded bg-white/10 p-1 hover:bg-white/20" title="Download JPEG"><Download className="size-3" /></a>
+                    {c.has_svg && <a href={`${F(pid)}/covers/${c.id}/svg`} download className="rounded bg-white/10 px-1 hover:bg-white/20" title="Download SVG">SVG</a>}
                   </div>
                 </div>
               </div>

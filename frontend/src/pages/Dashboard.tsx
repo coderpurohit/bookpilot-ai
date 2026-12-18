@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AlertTriangle, BookOpenText, CheckCircle2, Cpu, Loader2, Plus, Rocket, Timer, XCircle } from "lucide-react";
-import { apiUrl, type Activity, type Health, type ProjectSummary } from "@/lib/api";
+import { fileUrl, type Activity, type Health, type ProjectSummary } from "@/lib/api";
+import { useBackend } from "@/lib/backend";
 import { useDebounced, useLiveEvents, useResource } from "@/lib/hooks";
 import { cn, formatDuration, relativeTime } from "@/lib/utils";
 import { EmptyState, KdpBadge, PageHeader } from "@/components/common";
@@ -19,6 +20,7 @@ export default function Dashboard() {
   const dash = useResource<DashboardData>("/api/dashboard");
   const activity = useResource<Activity[]>("/api/activity?limit=25");
   const health = useResource<Health>("/api/health");
+  const offline = useBackend() === "offline";
   const refresh = useDebounced(() => {
     dash.refresh();
     activity.refresh();
@@ -55,7 +57,11 @@ export default function Dashboard() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-8">
-          {!dash.loading && projects.length === 0 ? (
+          {offline ? (
+            <EmptyState icon={<BookOpenText />} title="Not connected">
+              Your books are stored on the PC that runs BookPilot, so they can't be shown here.
+            </EmptyState>
+          ) : !dash.loading && projects.length === 0 ? (
             <EmptyState icon={<BookOpenText />} title="No books yet" action={<Button asChild><Link to="/new"><Plus /> Upload your first PDF</Link></Button>}>
               Upload a PDF manuscript you hold the rights to. Extraction starts immediately and the 120-minute timer begins.
             </EmptyState>
@@ -110,7 +116,7 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
   return (
     <Link to={`/projects/${p.id}/${p.kdp_state !== "not_connected" ? "publish" : "analysis"}`} className="glass group flex gap-4 rounded-2xl p-4 transition-all hover:-translate-y-0.5 hover:ring-1 hover:ring-emerald-400/30">
       <div className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-navy-800 ring-1 ring-white/10">
-        {p.cover_id ? <img src={apiUrl(`/api/projects/${p.id}/covers/${p.cover_id}/image?thumb=1`)} alt="" className="h-full w-full object-cover" /> : <BookOpenText className="size-5 text-muted-foreground" />}
+        {p.cover_id ? <img src={fileUrl(`/api/projects/${p.id}/covers/${p.cover_id}/image?thumb=1`)} alt="" className="h-full w-full object-cover" /> : <BookOpenText className="size-5 text-muted-foreground" />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">

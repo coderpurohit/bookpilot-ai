@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { BookOpenText, FileText, Lightbulb, PenLine, ShieldCheck, Sparkles, Upload, X } from "lucide-react";
 import { api, uploadWithProgress, type ProjectSummary } from "@/lib/api";
 import { formatBytes } from "@/lib/utils";
+import { useBackend } from "@/lib/backend";
 import { PageHeader, errorText, useToast } from "@/components/common";
 import { PdfPreview } from "@/components/PdfPreview";
 import { Button } from "@/components/ui/button";
@@ -48,12 +49,13 @@ export default function NewProject() {
   const input = React.useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
+  const offline = useBackend() === "offline";
 
   const choose = async (f: File | undefined) => {
     setError(null);
     setDupId(null);
     setPages(null);
-    if (!f) return;
+    if (!f || offline) return;
     if (!f.name.toLowerCase().endsWith(".pdf") && f.type !== "application/pdf") return setError("Only PDF files are accepted.");
     if (f.size > MAX_MB * 1024 * 1024) return setError(`The file is ${formatBytes(f.size)}; the limit is ${MAX_MB} MB.`);
     const head = new Uint8Array(await f.slice(0, 1024).arrayBuffer());
@@ -149,9 +151,9 @@ export default function NewProject() {
               choose(e.dataTransfer.files[0]);
             }}
             onClick={() => input.current?.click()}
-            className={`glass flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-16 text-center transition-all ${drag ? "border-emerald-400/70 bg-emerald-400/5" : "border-white/10 hover:border-white/20"}`}
+            className={`glass flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-16 text-center transition-all ${offline ? "pointer-events-none opacity-50" : ""} ${drag ? "border-emerald-400/70 bg-emerald-400/5" : "border-white/10 hover:border-white/20"}`}
           >
-            <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => choose(e.target.files?.[0])} />
+            <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" disabled={offline} onChange={(e) => choose(e.target.files?.[0])} />
             <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-emerald-400/10 text-emerald-300"><Upload className="size-6" /></div>
             <div className="font-serif text-xl font-semibold">Drop your PDF here</div>
             <div className="mt-1 text-sm text-muted-foreground">or click to browse</div>
@@ -228,9 +230,10 @@ export default function NewProject() {
                   <Progress value={progress} />
                 </div>
               )}
-              <Button size="lg" className="w-full" disabled={!rights || (mode === "topic" ? topic.trim().length < 2 : !file || pages == null)} loading={progress != null} onClick={() => upload(false)}>
+              <Button size="lg" className="w-full" disabled={offline || !rights || (mode === "topic" ? topic.trim().length < 2 : !file || pages == null)} loading={progress != null} onClick={() => upload(false)}>
                 {mode === "topic" ? <><Sparkles /> Plan my book</> : <><Upload /> {mode === "write" ? "Upload and plan my book" : "Upload and start the 120-minute workflow"}</>}
               </Button>
+              {offline && <p className="text-center text-xs text-amber-200">Not available here: this page isn't connected to a running BookPilot app. See the notice at the top.</p>}
             </CardContent>
           </Card>
           <div className="flex items-start gap-2 text-xs text-muted-foreground">

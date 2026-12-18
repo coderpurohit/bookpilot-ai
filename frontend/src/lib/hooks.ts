@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, wsUrl } from "./api";
+import { IS_LOCAL } from "./backend";
 
 export interface LiveEvent {
   type: string;
@@ -48,10 +49,14 @@ export function useLiveEvents(channel: string | null, onEvent: (e: LiveEvent) =>
     let ws: WebSocket | null = null;
     let closed = false;
     let retry: number | undefined;
+    let failures = 0; // a website without a backend must not retry every 1.5 s forever
     const connect = () => {
       const path = channel === "*" ? "/ws" : `/ws/projects/${channel}`;
       ws = new WebSocket(wsUrl(path));
-      ws.onopen = () => setConnected(true);
+      ws.onopen = () => {
+        failures = 0;
+        setConnected(true);
+      };
       ws.onmessage = (m) => {
         try {
           const e = JSON.parse(m.data) as LiveEvent;
@@ -62,7 +67,7 @@ export function useLiveEvents(channel: string | null, onEvent: (e: LiveEvent) =>
       };
       ws.onclose = () => {
         setConnected(false);
-        if (!closed) retry = window.setTimeout(connect, 1500);
+        if (!closed) retry = window.setTimeout(connect, IS_LOCAL ? 1500 : Math.min(60000, 1500 * 2 ** failures++));
       };
     };
     connect();
