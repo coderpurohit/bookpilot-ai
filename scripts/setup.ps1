@@ -45,8 +45,10 @@ $nodeMajor = [int]((node --version).TrimStart("v").Split(".")[0])
 if ($nodeMajor -lt 18) { Fail "Node.js 18+ required (found $(node --version))." }
 Ok "Node.js $(node --version)"
 
+$JreDir = Join-Path $Tools "jre"
 if (Have "java") { Ok "Java found (needed for EPUBCheck)" }
-else { Warn "Java not found. EPUBCheck validation needs Java 11+: winget install EclipseAdoptium.Temurin.21.JRE" }
+elseif (Test-Path (Join-Path $JreDir "bin\java.exe")) { Ok "Portable Java found in tools\jre (used for EPUBCheck)" }
+else { $NeedJre = $true; Warn "Java not found. A portable Java 21 (no admin rights needed) will be put in tools\jre for EPUBCheck." }
 
 $tess = (Have "tesseract") -or (Test-Path "C:\Program Files\Tesseract-OCR\tesseract.exe")
 if ($tess) { Ok "Tesseract OCR found" }
@@ -98,6 +100,28 @@ if (Test-Path (Join-Path $EpubDir "epubcheck.jar")) {
     Move-Item (Join-Path $tmp "epubcheck-$EpubcheckVersion") $EpubDir
     Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
     Ok "Installed to $EpubDir"
+}
+
+# ------------------------------------------------------------------ portable Java
+if ($NeedJre) {
+    Step "Installing portable Java 21 (Eclipse Temurin JRE) into tools\jre"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $api = "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse"
+        $pkg = (Invoke-RestMethod -Uri $api -UseBasicParsing)[0].binary.package
+        $zip = Join-Path $env:TEMP $pkg.name
+        Invoke-WebRequest -Uri $pkg.link -OutFile $zip -UseBasicParsing
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $pkg.checksum.ToLower()) { throw "checksum mismatch" }
+        $tmp = Join-Path $env:TEMP "bookpilot-jre-extract"
+        if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+        Expand-Archive -Path $zip -DestinationPath $tmp
+        New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+        Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $JreDir
+        Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Ok "Java installed to $JreDir"
+    } catch {
+        Warn "Portable Java download failed ($_). Install Java instead: winget install EclipseAdoptium.Temurin.21.JRE"
+    }
 }
 
 # ------------------------------------------------------------------ frontend

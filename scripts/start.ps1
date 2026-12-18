@@ -13,6 +13,10 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Backend = Join-Path $Root "backend"
 $VenvPy = Join-Path $Backend ".venv\Scripts\python.exe"
 
+# Portable Java from setup (tools\jre) for EPUBCheck, when Java is not installed system-wide.
+$BundledJre = Join-Path $Root "tools\jre\bin"
+if (Test-Path (Join-Path $BundledJre "java.exe")) { $env:PATH = "$BundledJre;$env:PATH" }
+
 if (-not (Test-Path $VenvPy)) {
     Write-Host "Not set up yet. Run: powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1" -ForegroundColor Red
     exit 1

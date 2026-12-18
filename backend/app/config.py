@@ -34,6 +34,15 @@ def _default_tesseract() -> str:
     return "tesseract"
 
 
+def _default_java() -> str:
+    """Java on PATH, else the portable JRE that setup puts in tools/jre (no admin rights needed)."""
+    found = shutil.which("java")
+    if found:
+        return found
+    bundled = REPO_ROOT / "tools" / "jre" / "bin" / ("java.exe" if sys.platform == "win32" else "java")
+    return str(bundled) if bundled.exists() else "java"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BOOKPILOT_", env_file=str(REPO_ROOT / ".env"), extra="ignore")
 
@@ -81,7 +90,7 @@ class Settings(BaseSettings):
 
     # EPUBCheck (Java). Either the official distribution (epubcheck.jar with
     # lib/ beside it) or a directory of jars (lib/*.jar) is supported.
-    java_cmd: str = shutil.which("java") or "java"
+    java_cmd: str = _default_java()
     epubcheck_timeout_s: int = 300
 
     # Kindle Previewer 3 (optional, Windows/macOS desktop app)

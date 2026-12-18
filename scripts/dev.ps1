@@ -10,6 +10,10 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $Backend = Join-Path $Root "backend"
 $VenvPy = Join-Path $Backend ".venv\Scripts\python.exe"
+
+# Portable Java from setup (tools\jre) for EPUBCheck, when Java is not installed system-wide.
+$BundledJre = Join-Path $Root "tools\jre\bin"
+if (Test-Path (Join-Path $BundledJre "java.exe")) { $env:PATH = "$BundledJre;$env:PATH" }
 if (-not (Test-Path $VenvPy)) { Write-Host "Run scripts\setup.ps1 first." -ForegroundColor Red; exit 1 }
 
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Backend'; & '$VenvPy' run.py"
