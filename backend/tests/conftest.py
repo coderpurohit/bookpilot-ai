@@ -1,5 +1,7 @@
 import os
 import sys
+import shutil
+import atexit
 import tempfile
 from pathlib import Path
 
@@ -7,6 +9,7 @@ import pytest
 
 # Isolated data directory for the whole test session (set before app modules import settings).
 _TMP = Path(tempfile.mkdtemp(prefix="bookpilot-tests-"))
+atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
 os.environ["BOOKPILOT_DATA_DIR"] = str(_TMP / "data")
 os.environ.setdefault("BOOKPILOT_OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
 # The fake Ollama in the tests serves these small models; pin them so a developer's .env
