@@ -75,7 +75,7 @@ const KDP_VARIANT: Record<string, "default" | "secondary" | "warning" | "destruc
   failed: "destructive",
 };
 export function KdpBadge({ state, label }: { state: string; label?: string }) {
-  return <Badge variant={KDP_VARIANT[state] ?? "secondary"}>{label ?? state.replace(/_/g, " ")}</Badge>;
+  return <Badge variant={KDP_VARIANT[state] ?? "secondary"}>{label ?? String(state ?? "").replace(/_/g, " ")}</Badge>;
 }
 
 export function TaskStatusIcon({ status, className }: { status: string; className?: string }) {

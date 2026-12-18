@@ -6,12 +6,15 @@ import "@fontsource-variable/inter";
 import "./index.css";
 import App from "./App";
 import { ToastProvider } from "@/components/common";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
       <ToastProvider>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,

@@ -183,3 +183,28 @@ def test_qa_detects_broken_epub(extraction, tmp_path):
     codes = {i["code"] for i in res["issues"]}
     assert {"ANCHOR-BROKEN", "IMG-MISSING", "CHAPTER-COUNT", "PDF-PAGE-MISSING", "COVER-MISSING"} <= codes
     assert not res["passed"]
+
+
+def test_description_always_complete_and_honest():
+    from app.agents import metadata as m
+
+    chs = [{"title": "Front Matter", "text": "Copyright notice."},
+           {"title": "The Lamp", "text": "The keeper climbed the stairs every night at dusk. He trimmed the wick."},
+           {"title": "The Storm", "text": "When the storm came the bell rang for three days and nights."},
+           {"title": "Morning", "text": "In the morning the sea was flat and silver as a spoon."}]
+    d = m.complete_description("<p>A short tale.</p>", title="The Light", chapters=chs, audience="young adults")
+    words = m.description_words(d)
+    assert words >= m.MIN_DESCRIPTION_WORDS, (words, d)
+    assert "The keeper climbed the stairs every night at dusk." in d  # quoted from the book, not invented
+    assert "Front Matter" not in d and "young adults" in d
+    assert not any(w in d.lower() for w in ("bestseller", "award", "review"))
+    long = "<p>" + "word " * 200 + "</p>"
+    assert m.complete_description(long, title="T", chapters=chs) == long  # a full description is left alone
+
+
+def test_short_description_warning_names_word_count():
+    from app.agents import metadata as m
+
+    issues = m.validate({"title": "T", "author_last": "X", "description": "<p>" + "w " * 60 + "</p>"})
+    warn = [i for i in issues if i["field"] == "description"]
+    assert warn and warn[0]["severity"] == "warning" and "60 words" in warn[0]["message"]

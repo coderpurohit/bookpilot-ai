@@ -11,7 +11,17 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Checkbox, Dialog, Inpu
 type Panel = "suggestions" | "diff" | "history" | "toc" | null;
 
 /** Chapter HTML stores images as images/<file>; the editor shows them from the API. */
-const toEditor = (html: string, pid: string) => html.replace(/(<img[^>]*?src=")images\//g, `$1${P(pid)}/images/`);
+/** "Detected by …" text for any detection value, including unknown methods and plain strings. */
+function detectionLabel(d: Chapter["detection"]): string {
+  if (!d) return "";
+  if (typeof d === "string") return d.charAt(0).toUpperCase() + d.slice(1);
+  const method = String(d.method ?? "");
+  if (method === "local_ai") return "Written by local AI";
+  const how = method ? method.replace(/_/g, " ") : "unknown method";
+  return d.reason ? `Detected by ${how}: ${d.reason}` : `Detected by ${how}`;
+}
+
+const toEditor = (html: string | null | undefined, pid: string) => (html ?? "").replace(/(<img[^>]*?src=")images\//g, `$1${P(pid)}/images/`);
 const fromEditor = (html: string, pid: string) => html.split(`${P(pid)}/images/`).join("images/");
 
 export default function Studio() {
@@ -280,7 +290,7 @@ function ChapterEditor({ pid, cid, panel, setPanel, isLast, onListChanged }: { p
           <div className="mb-4 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <Checkbox checked={c.include} onChange={(v) => put({ include: v }, v ? "Included in the book" : "Excluded from the book")} label={<span className="text-xs">Include in ebook</span>} />
             {c.source_pages?.length ? <span>PDF pages {c.source_pages[0]}–{c.source_pages[c.source_pages.length - 1]}</span> : null}
-            {c.detection && <span title={c.detection.note}>Detected by {c.detection.method.replace(/_/g, " ")}: {c.detection.reason}</span>}
+            {detectionLabel(c.detection) && <span title={typeof c.detection === "object" ? c.detection?.note : undefined}>{detectionLabel(c.detection)}</span>}
           </div>
           {showOriginal ? (
             <div className="grid gap-4 md:grid-cols-2">

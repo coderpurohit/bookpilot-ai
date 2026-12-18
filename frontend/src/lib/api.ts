@@ -203,7 +203,8 @@ export interface ChapterSummary {
   kind: "front" | "chapter" | "part" | "back";
   include: boolean;
   source_pages: number[] | null;
-  detection: { method: string; reason: string; page?: number; note?: string } | null;
+  /** How the chapter was found. Usually an object; older AI-written chapters stored a plain string. */
+  detection: { method?: string; reason?: string; page?: number; note?: string } | string | null;
   word_count: number;
   updated_at: string;
   edited: boolean;

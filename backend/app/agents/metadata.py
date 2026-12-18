@@ -20,6 +20,8 @@ MAX_KEYWORD_LEN = 50
 MAX_DESCRIPTION = 4000
 MAX_TITLE_SUBTITLE = 200
 MAX_CATEGORIES = 3
+MIN_DESCRIPTION_WORDS = 100  # below this the listing gets a warning (KDP listings usually run 150+)
+TARGET_DESCRIPTION_WORDS = 150
 
 # Suggestion vocabulary. The final category choice is made in KDP's own
 # category picker, whose tree changes over time; these are starting points.
@@ -223,6 +225,70 @@ def rule_based(context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def description_words(html_or_text: str | None) -> int:
+    return len(re.sub(r"<[^>]+>", " ", html_or_text or "").split())
+
+
+def _esc(t: str) -> str:
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _opening_quote(chapters: list[dict], max_words: int = 40) -> str:
+    """The book's first real sentences, quoted verbatim (never invented)."""
+    for c in chapters:
+        sents = [s for s in _sentences(c.get("text") or "") if len(s.split()) >= 6]
+        if sents:
+            out: list[str] = []
+            for s in sents:
+                if out and len(" ".join(out + [s]).split()) > max_words:
+                    break
+                out.append(s)
+            return " ".join(out)
+    return ""
+
+
+def complete_description(desc: str, *, title: str, chapters: list[dict], audience: str = "",
+                         target: int = TARGET_DESCRIPTION_WORDS) -> str:
+    """Make sure every book has a ~150-word description, even with the AI off or a too-short AI
+    answer. Adds only honest facts from the book itself: what the chapters cover, a quotation from
+    the opening lines and who it is for. Never invents reviews, awards or claims."""
+    desc = (desc or "").strip()
+    if description_words(desc) >= target:
+        return desc
+    paras = [desc if desc.startswith("<") else (f"<p>{_esc(desc)}</p>" if desc else "")]
+    titles = [c["title"] for c in chapters if (c.get("title") or "").strip()
+              and not re.match(r"(?i)^(front matter|contents|table of contents|copyright|title page)$", c["title"].strip())]
+    name = f"<i>{_esc(title)}</i>" if title else "This book"
+    if titles and description_words(" ".join(paras)) < target:
+        pick = titles[:6]
+        listed = ", ".join(f"“{_esc(t)}”" for t in pick[:-1]) + (f" and “{_esc(pick[-1])}”" if len(pick) > 1 else f"“{_esc(pick[0])}”")
+        more = f", and {len(titles) - len(pick)} more" if len(titles) > len(pick) else ""
+        paras.append(f"<p>{name} is organised in {len(titles)} chapter{'s' if len(titles) != 1 else ''}, "
+                     f"including {listed}{more}, each building on the last so the book can be read straight "
+                     f"through or one chapter at a time.</p>")
+    quote = _opening_quote(chapters)
+    if quote and quote not in desc and description_words(" ".join(paras)) < target:
+        paras.append(f"<p>It opens: “{_esc(quote)}”</p>")
+    if description_words(" ".join(paras)) < target - 35:
+        # Still short: say what individual chapters are about, in the book's own words.
+        inside = []
+        for c in chapters:
+            if not titles or c.get("title") not in titles:
+                continue
+            first = next((x for x in _sentences(c.get("text") or "") if len(x.split()) >= 6), "")
+            if first and first not in quote:
+                inside.append(f"<b>{_esc(c['title'])}</b>: {_esc(first)}")
+            if description_words(" ".join(paras + inside)) >= target - 35:
+                break
+        if inside:
+            paras.append("<p>Inside: " + " ".join(inside) + "</p>")
+    if description_words(" ".join(paras)) < target:
+        who = audience.strip().rstrip(".") if audience.strip() else "readers who enjoy a focused, well-paced book"
+        paras.append(f"<p>Written for {_esc(who)}, it is a book to read at your own pace and return to "
+                     f"whenever you need it. Open the first chapter and see where it takes you.</p>")
+    return "".join(p for p in paras if p)[:MAX_DESCRIPTION]
+
+
 def _sample_for_prompt(chapters: list[dict], budget: int = 6000) -> str:
     parts = []
     per = max(400, budget // max(1, min(len(chapters), 8)))
@@ -316,8 +382,10 @@ def validate(meta: dict[str, Any]) -> list[dict]:
         add("error", "description", "Description is required.")
     elif len(meta.get("description") or "") > MAX_DESCRIPTION:
         add("error", "description", f"Description must be {MAX_DESCRIPTION} characters or fewer (including HTML).")
-    elif len(desc.split()) < 30:
-        add("warning", "description", "Very short description — most successful listings use 150+ words.")
+    elif len(desc.split()) < MIN_DESCRIPTION_WORDS:
+        add("warning", "description", f"Short description: {len(desc.split())} words. Most successful listings use "
+                                      f"150+ words. Add what the reader will find in the book and who it is for, "
+                                      f"or click Suggest to write it again.")
     kws = meta.get("keywords") or []
     if len(kws) > MAX_KEYWORDS:
         add("error", "keywords", f"KDP accepts at most {MAX_KEYWORDS} keywords.")

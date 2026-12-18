@@ -13,6 +13,7 @@ from typing import Any
 
 from . import activity, services
 from .agents import llm
+from .agents import metadata as meta_agent
 from .agents import writer as W
 from .agents.xhtml import word_count
 from .config import get_settings
@@ -325,11 +326,14 @@ def job_finish_written_book(ctx: JobContext, params: dict) -> dict:
     plan, settings = plan_of(pid) or {}, settings_of(pid) or {}
     summaries = [read_json(f)["summary"] for f in sorted((_dir(pid) / "summaries").glob("*.json"))]
     with session_scope() as db:
-        has_desc = bool((services.metadata(db, pid).description or "").strip())
+        # a leftover short description (e.g. two sentences of the source PDF) does not count
+        has_desc = meta_agent.description_words(services.metadata(db, pid).description) >= meta_agent.MIN_DESCRIPTION_WORDS
     if plan and not has_desc:
         html, source = W.blurb(plan, summaries, settings, plan.get("model") or llm.writer_model())
         with session_scope() as db:
-            services.metadata(db, pid).description = html
+            ctx_chapters = pipeline.metadata_context(db, pid)["chapters"]
+            services.metadata(db, pid).description = meta_agent.complete_description(
+                html, title=plan.get("title", ""), chapters=ctx_chapters, audience=settings.get("audience", ""))
         activity.record(pid, f"Book description written ({source})", stage="structuring")
     pipeline.job_metadata(ctx, {"use_ai": True, "overwrite": False})
     ctx.progress(1, 3, "Designing a cover")

@@ -155,6 +155,17 @@ def job_metadata(ctx: JobContext, params: dict) -> dict:
         summaries = [read_json(f)["summary"] for f in sorted((writing._dir(ctx.project_id) / "summaries").glob("*.json"))]
         suggestion["description"], _ = writing.W.blurb(plan, summaries, writing.settings_of(ctx.project_id) or {},
                                                        plan.get("model") or llm.writer_model())
+    if plan and plan.get("approved"):
+        # A written book: title and subtitle are the book's own (from the approved plan), never the source PDF's.
+        suggestion["title"] = plan.get("title") or suggestion.get("title")
+        suggestion["subtitle"] = plan.get("subtitle") or ""
+        if not params.get("use_ai", True):
+            suggestion["description"] = writing.W.blurb_fallback(plan, writing.settings_of(ctx.project_id) or {})
+    audience = suggestion.get("target_audience") or ((writing.settings_of(ctx.project_id) or {}).get("audience")
+                                                     if plan is not None else "") or ""
+    suggestion["description"] = meta_agent.complete_description(
+        suggestion.get("description") or "", title=suggestion.get("title") or "",
+        chapters=context["chapters"], audience=audience)
     if plan is not None and (writing.settings_of(ctx.project_id) or {}).get("tone") != "narrative":
         # A book written from a topic is nonfiction: never suggest fiction categories for it.
         cats = suggestion.get("categories") or []
@@ -169,6 +180,10 @@ def job_metadata(ctx: JobContext, params: dict) -> dict:
         for f in ("title", "subtitle", "description", "target_audience", "language"):
             if suggestion.get(f) and (overwrite or not getattr(m, f)):
                 setattr(m, f, suggestion[f])
+        # A leftover short description (e.g. two sentences from an earlier run) is replaced automatically.
+        if (meta_agent.description_words(m.description) < meta_agent.MIN_DESCRIPTION_WORDS
+                and meta_agent.description_words(suggestion.get("description")) > meta_agent.description_words(m.description)):
+            m.description = suggestion["description"]
         if suggestion.get("keywords") and (overwrite or not m.keywords):
             m.keywords = suggestion["keywords"]
         if suggestion.get("categories") and (overwrite or not m.categories):

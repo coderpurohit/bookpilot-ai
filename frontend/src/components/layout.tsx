@@ -1,5 +1,6 @@
 import * as React from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { motion } from "framer-motion";
 import { BookOpenText, Check, Clock3, FileSearch, Gauge, LayoutDashboard, Palette, PenLine, Plus, Rocket, ScrollText, ShieldCheck, Wifi, WifiOff } from "lucide-react";
 import { api, P, type ProjectDetail, type Workflow } from "@/lib/api";
@@ -30,7 +31,7 @@ export function AppShell() {
           </nav>
         </div>
       </header>
-      <div className="flex-1"><Outlet /></div>
+      <div className="flex-1"><ErrorBoundary resetKey={loc.pathname}><Outlet /></ErrorBoundary></div>
       <BreezeFooter />
     </div>
   );
@@ -94,7 +95,7 @@ export function ProjectLayout() {
       <ProjectHeader project={project.data} workflow={workflow.data} connected={connected} onTimerStopped={() => workflow.refresh()} />
       <StageNav pid={pid} workflow={workflow.data} mode={project.data?.mode} />
       <motion.div key={useLocation().pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
-        <Outlet context={ctx} />
+        <ErrorBoundary resetKey={useLocation().pathname}><Outlet context={ctx} /></ErrorBoundary>
       </motion.div>
     </div>
   );
